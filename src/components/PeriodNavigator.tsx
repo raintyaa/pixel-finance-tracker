@@ -109,7 +109,7 @@ export default function PeriodNavigator({
               }`}
             >
               <span className="font-retro text-label font-bold tracking-normal">
-                MGG <span className="font-mono tabular-nums">{w.weekNumber}</span>
+                Week <span className="font-mono tabular-nums">{w.weekNumber}</span>
               </span>
               <span
                 className={`max-w-full break-words text-center font-mono text-meta leading-normal tabular-nums ${

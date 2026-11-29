@@ -82,9 +82,6 @@ export default function App() {
     runViewTransition(() => setActiveTab(nextTab))
   }
 
-  // Denyut indikator "TERSIMPAN LOKAL" — dipicu dari aksi pengguna yang menulis data
-  const [saveTick, setSaveTick] = useState<number>(0)
-
   // State Aksi Baris Tabel (Hari 9): Transaksi yang sedang diubah / akan dihapus
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null)
   const [deletingTransaction, setDeletingTransaction] = useState<Transaction | null>(null)
@@ -164,7 +161,6 @@ export default function App() {
   const handleAddTransaction = (newTx: Transaction) => {
     setTransactions((prev) => [newTx, ...prev])
     setHighlight({ id: newTx.id, tick: Date.now() })
-    setSaveTick((tick) => tick + 1)
     setIsModalOpen(false)
     setQuickAddDate(null)
 
@@ -189,7 +185,6 @@ export default function App() {
       prev.map((tx) => (tx.id === updatedTx.id ? updatedTx : tx))
     )
     setHighlight({ id: updatedTx.id, tick: Date.now() })
-    setSaveTick((tick) => tick + 1)
     setEditingTransaction(null)
     setToast({
       id: Date.now(),
@@ -203,7 +198,6 @@ export default function App() {
     if (!deletingTransaction) return
     const removed = deletingTransaction
     setTransactions((prev) => prev.filter((tx) => tx.id !== removed.id))
-    setSaveTick((tick) => tick + 1)
     setDeletingTransaction(null)
     setToast({
       id: Date.now(),
@@ -212,7 +206,6 @@ export default function App() {
       actionLabel: 'URUNGKAN',
       onAction: () => {
         setTransactions((prev) => [removed, ...prev])
-        setSaveTick((tick) => tick + 1)
         setToast(null)
       },
     })
@@ -224,7 +217,6 @@ export default function App() {
     if (newTxs.length > 0) {
       setHighlight({ id: newTxs[0].id, tick: Date.now() })
     }
-    setSaveTick((tick) => tick + 1)
     setIsAdjustModalOpen(false)
   }
 
@@ -238,7 +230,6 @@ export default function App() {
     }
     setBudget(updated)
     saveBudget(updated)
-    setSaveTick((tick) => tick + 1)
   }
 
   // 3G. Handler Kelola & Reset Pengeluaran Bulan Ini
@@ -250,19 +241,16 @@ export default function App() {
           : tx
       )
     )
-    setSaveTick((t) => t + 1)
   }
 
   const handleDeleteSingleExpense = (id: string) => {
     setTransactions((prev) => prev.filter((tx) => tx.id !== id))
-    setSaveTick((t) => t + 1)
   }
 
   const handleResetAllMonthExpenses = () => {
     setTransactions((prev) =>
       prev.filter((tx) => !(tx.type === 'expense' && tx.date.startsWith(monthPrefix)))
     )
-    setSaveTick((t) => t + 1)
   }
 
   // 3H. Handler Pulihkan Data & Reset Pabrik (Hari 12)
@@ -275,7 +263,6 @@ export default function App() {
       setBudget(restoredBudget)
       saveBudget(restoredBudget)
     }
-    setSaveTick((t) => t + 1)
   }
 
   const handleResetToDefault = () => {
@@ -284,7 +271,6 @@ export default function App() {
     const defaultBudget = { monthlyLimit: 1500000, excludeAdjustmentsFromBudget: true }
     setBudget(defaultBudget)
     saveBudget(defaultBudget)
-    setSaveTick((t) => t + 1)
   }
 
   // 4A. Sisa Saldo Riil Keseluruhan (Total Kas Nyata, Tidak Berubah Saat Navigasi Bulan)
@@ -345,7 +331,7 @@ export default function App() {
         />
 
         <div className="flex min-w-0 flex-1 flex-col">
-          {/* Top Header ringkas: tanggal hari ini, status penyimpanan, CTA utama */}
+          {/* Top Header ringkas: tanggal hari ini & CTA utama */}
           <header className="z-30 border-b-2 border-[var(--theme-border)] bg-[var(--theme-card)] shadow-[0_4px_14px_-6px_var(--theme-ambient-shadow-sm)] lg:sticky lg:top-0">
             <h1 className="sr-only">{TAB_LABELS[activeTab]} Pixel Ledger</h1>
             <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
@@ -358,17 +344,6 @@ export default function App() {
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
-                <span
-                  className="pixel-badge inline-flex items-center gap-2 bg-[var(--theme-card-subtle)] px-3 py-1.5 font-retro text-label font-bold tracking-normal text-[var(--theme-text)]"
-                  title="Data tersimpan otomatis di browser ini dan tetap aman saat offline"
-                >
-                  <span
-                    key={saveTick}
-                    className="motion-save-beat h-2 w-2 border border-[var(--theme-border)] bg-[var(--theme-income)]"
-                  />
-                  TERSIMPAN LOKAL
-                </span>
-
                 <button
                   type="button"
                   onClick={() => {
