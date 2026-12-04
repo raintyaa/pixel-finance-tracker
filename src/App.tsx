@@ -18,7 +18,11 @@ import Sidebar, { type ActiveTab } from './components/Sidebar'
 import TransactionModal from './components/TransactionModal'
 import WeeklyTable from './components/WeeklyTable'
 import type { BudgetConfig, Transaction } from './types/finance'
-import { isActiveExpense, isBudgetExpense } from './utils/analytics'
+import {
+  getMonthlyAllowanceIncome,
+  isActiveExpense,
+  isBudgetExpense,
+} from './utils/analytics'
 import { formatRupiah } from './utils/currency'
 import {
   formatDateIndo,
@@ -312,6 +316,15 @@ export default function App() {
       .reduce((acc, tx) => acc + tx.amount, 0)
   }, [scopedTransactions, budget.excludeAdjustmentsFromBudget])
 
+  // Total pemasukan kategori 'Uang Saku' pada bulan aktif untuk penyesuaian batas budget parsial
+  const monthlyAllowanceIncome = useMemo(
+    () =>
+      viewScope === 'month'
+        ? getMonthlyAllowanceIncome(transactions, monthPrefix)
+        : undefined,
+    [transactions, monthPrefix, viewScope]
+  )
+
   const todayIso = getTodayDateString()
   const todayLabel = `${getDayName(getDayOfWeekFromDate(todayIso))}, ${formatDateIndo(todayIso)}`
 
@@ -423,6 +436,7 @@ export default function App() {
                     budgetExpense={budgetExpense}
                     realBalance={realBalance}
                     budgetLimit={budget.monthlyLimit}
+                    allowanceIncome={monthlyAllowanceIncome}
                     onAdjustBalance={() => setIsAdjustModalOpen(true)}
                     onOpenBudget={() => setIsBudgetModalOpen(true)}
                     onResetExpense={() => setIsResetExpenseModalOpen(true)}

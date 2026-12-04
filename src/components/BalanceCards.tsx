@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import { getBudgetHealth } from '../utils/analytics'
+import { getAllowanceAdjustedBudget, getBudgetHealth } from '../utils/analytics'
 import { formatRupiah } from '../utils/currency'
 import { useChangeKey, useCountUp, useIncreaseKey } from '../utils/motion'
 import {
@@ -18,6 +18,7 @@ interface BalanceCardsProps {
   budgetExpense?: number
   realBalance: number
   budgetLimit?: number
+  allowanceIncome?: number
   onAdjustBalance?: () => void
   onOpenBudget?: () => void
   onResetExpense?: () => void
@@ -38,6 +39,7 @@ export default function BalanceCards({
   budgetExpense,
   realBalance,
   budgetLimit = 1500000,
+  allowanceIncome,
   onAdjustBalance,
   onOpenBudget,
   onResetExpense,
@@ -54,7 +56,8 @@ export default function BalanceCards({
   const incomeBoostKey = useIncreaseKey(realBalance)
   const expenseHitKey = useIncreaseKey(effectiveExpense)
 
-  const health = getBudgetHealth(effectiveExpense, budgetLimit)
+  const allowanceInfo = getAllowanceAdjustedBudget(budgetLimit, allowanceIncome)
+  const health = getBudgetHealth(effectiveExpense, allowanceInfo.effectiveBudget)
   const isOverBudget = health.status === 'over'
   const isNearLimit = health.status === 'critical'
 
@@ -257,6 +260,14 @@ export default function BalanceCards({
               <span className="font-mono text-meta font-bold tracking-normal tabular-nums text-[var(--theme-text)] sm:text-body">
                 {formatRupiah(effectiveExpense)} / {formatRupiah(health.activeBudget)}
               </span>
+              {allowanceInfo.isAdjustedByAllowance && (
+                <span
+                  className="pixel-badge bg-[var(--theme-gold-badge)] px-2 py-0.5 font-retro text-label tracking-normal text-[var(--theme-gold-text)]"
+                  title={`Batas aktif disesuaikan ke Uang Saku cair (${formatRupiah(allowanceInfo.allowanceReceived)} dari target ${formatRupiah(allowanceInfo.targetBudget)})`}
+                >
+                  Sesuai Uang Saku
+                </span>
+              )}
               {budgetExpense !== undefined && budgetExpense !== totalExpense && (
                 <span
                   className="pixel-badge bg-[var(--theme-income-badge)] px-2 py-0.5 font-retro text-label tracking-normal text-[var(--theme-income)]"
@@ -302,6 +313,39 @@ export default function BalanceCards({
             className="pixel-gauge-grid pointer-events-none absolute inset-0"
           />
         </div>
+
+        {/* Info Status Pencairan Uang Saku Bulanan (hanya tampil saat belum penuh) */}
+        {allowanceInfo.state === 'partial' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--theme-border-subtle)] pt-2.5 text-meta">
+            <div className="flex items-center gap-2 text-[var(--theme-gold-text)]">
+              <PixelCoinIcon className="h-4 w-4 shrink-0" />
+              <p className="font-sans font-medium leading-normal">
+                Uang Saku masuk{' '}
+                <span className="font-mono font-bold tabular-nums text-[var(--theme-text)]">
+                  {formatRupiah(allowanceInfo.allowanceReceived)}
+                </span>{' '}
+                / {formatRupiah(allowanceInfo.targetBudget)}
+              </p>
+            </div>
+            <span className="font-mono text-label font-bold tracking-normal tabular-nums text-[var(--theme-gold-text)] sm:text-meta">
+              Belum masuk {formatRupiah(allowanceInfo.pendingAllowance)}
+            </span>
+          </div>
+        )}
+
+        {allowanceInfo.state === 'unreceived' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--theme-border-subtle)] pt-2.5 text-meta">
+            <div className="flex items-center gap-2 text-[var(--theme-text-muted)]">
+              <PixelCoinIcon className="h-4 w-4 shrink-0" />
+              <p className="font-sans font-medium leading-normal">
+                Uang Saku bulan ini belum masuk — batas sementara mengikuti target bulanan
+              </p>
+            </div>
+            <span className="font-mono text-label font-bold tracking-normal tabular-nums text-[var(--theme-text-muted)] sm:text-meta">
+              Rp 0 / {formatRupiah(allowanceInfo.targetBudget)}
+            </span>
+          </div>
+        )}
 
         {/* Alert Banner Retro (tetap datar tanpa nested card) */}
         {isOverBudget && (

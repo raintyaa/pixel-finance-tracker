@@ -191,6 +191,93 @@ export function filterTransactions(
 
 export type BudgetStatusLevel = 'healthy' | 'warning' | 'critical' | 'over'
 
+export type AllowanceBudgetState = 'unreceived' | 'partial' | 'complete'
+
+export interface AllowanceBudgetInfo {
+  targetBudget: number
+  effectiveBudget: number
+  allowanceReceived: number
+  pendingAllowance: number
+  state: AllowanceBudgetState
+  isAdjustedByAllowance: boolean
+}
+
+export const ALLOWANCE_CATEGORY = 'Uang Saku'
+
+/**
+ * Menghitung total pemasukan berkategori 'Uang Saku' untuk bulan tertentu (YYYY-MM).
+ */
+export function getMonthlyAllowanceIncome(
+  transactions: Transaction[],
+  monthPrefix: string
+): number {
+  return transactions
+    .filter(
+      (tx) =>
+        tx.type === 'income' &&
+        tx.category === ALLOWANCE_CATEGORY &&
+        tx.date.startsWith(monthPrefix)
+    )
+    .reduce((sum, tx) => sum + tx.amount, 0)
+}
+
+/**
+ * Menyesuaikan batas anggaran efektif berdasarkan pemasukan 'Uang Saku' bulan berjalan:
+ * - Uang Saku = 0: tetap memakai targetBudget ('unreceived')
+ * - 0 < Uang Saku < targetBudget: batas efektif mengikuti Uang Saku cair ('partial')
+ * - Uang Saku >= targetBudget: mentok di targetBudget sebagai batas disiplin ('complete')
+ */
+export function getAllowanceAdjustedBudget(
+  targetLimit: number,
+  allowanceReceived?: number
+): AllowanceBudgetInfo {
+  const targetBudget = targetLimit > 0 ? targetLimit : 1500000
+
+  if (allowanceReceived === undefined) {
+    return {
+      targetBudget,
+      effectiveBudget: targetBudget,
+      allowanceReceived: targetBudget,
+      pendingAllowance: 0,
+      state: 'complete',
+      isAdjustedByAllowance: false,
+    }
+  }
+
+  const safeAllowance = Math.max(0, allowanceReceived)
+
+  if (safeAllowance === 0) {
+    return {
+      targetBudget,
+      effectiveBudget: targetBudget,
+      allowanceReceived: 0,
+      pendingAllowance: targetBudget,
+      state: 'unreceived',
+      isAdjustedByAllowance: false,
+    }
+  }
+
+  if (safeAllowance < targetBudget) {
+    return {
+      targetBudget,
+      effectiveBudget: safeAllowance,
+      allowanceReceived: safeAllowance,
+      pendingAllowance: targetBudget - safeAllowance,
+      state: 'partial',
+      isAdjustedByAllowance: true,
+    }
+  }
+
+  return {
+    targetBudget,
+    effectiveBudget: targetBudget,
+    allowanceReceived: safeAllowance,
+    pendingAllowance: 0,
+    state: 'complete',
+    isAdjustedByAllowance: false,
+  }
+}
+
 export interface BudgetHealth {
   activeBudget: number
   remainingBudget: number

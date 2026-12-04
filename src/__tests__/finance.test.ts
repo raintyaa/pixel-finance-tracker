@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import type { BudgetConfig, Transaction } from '../types/finance'
 import {
   buildTransactionPayload,
+  getAllowanceAdjustedBudget,
   getBudgetHealth,
+  getMonthlyAllowanceIncome,
   isActiveExpense,
   isBudgetExpense,
 } from '../utils/analytics'
@@ -398,6 +400,100 @@ describe('finance logic & accounting rules', () => {
       expect(converted.type).toBe('income')
       expect(converted.isClosedToBalance).toBeUndefined()
       expect(converted.isAdjustmentExpense).toBeUndefined()
+    })
+  })
+
+  describe('Allowance-Adjusted Monthly Budget (Kategori Uang Saku)', () => {
+    it('sums only income transactions with category Uang Saku in the active month', () => {
+      const decTxs: Transaction[] = [
+        {
+          id: 'tx-dec-saku-1',
+          type: 'income',
+          amount: 600000,
+          description: 'Transfer uang saku tahap 1',
+          category: 'Uang Saku',
+          date: '2026-12-01',
+          dayOfWeek: 2,
+        },
+        {
+          id: 'tx-dec-saku-2',
+          type: 'income',
+          amount: 400000,
+          description: 'Transfer uang saku tahap 2',
+          category: 'Uang Saku',
+          date: '2026-12-03',
+          dayOfWeek: 4,
+        },
+        {
+          id: 'tx-dec-gift',
+          type: 'income',
+          amount: 250000,
+          description: 'Hadiah',
+          category: 'Pemasukan Lain / Hadiah',
+          date: '2026-12-02',
+          dayOfWeek: 3,
+        },
+        {
+          id: 'tx-nov-saku',
+          type: 'income',
+          amount: 1500000,
+          description: 'Uang saku bulan lalu',
+          category: 'Uang Saku',
+          date: '2026-11-01',
+          dayOfWeek: 0,
+        },
+      ]
+
+      expect(getMonthlyAllowanceIncome(decTxs, '2026-12')).toBe(1000000)
+      expect(getMonthlyAllowanceIncome(decTxs, '2026-10')).toBe(0)
+    })
+
+    it('adjusts active HP budget to partial Uang Saku (1.000.000 of 1.500.000 with 316.270 spent)', () => {
+      const allowance = getAllowanceAdjustedBudget(1500000, 1000000)
+      expect(allowance.state).toBe('partial')
+      expect(allowance.isAdjustedByAllowance).toBe(true)
+      expect(allowance.effectiveBudget).toBe(1000000)
+      expect(allowance.pendingAllowance).toBe(500000)
+      expect(allowance.targetBudget).toBe(1500000)
+
+      const health = getBudgetHealth(316270, allowance.effectiveBudget)
+      expect(health.activeBudget).toBe(1000000)
+      expect(health.remainingBudget).toBe(683730)
+      expect(health.remainingHpPercentage).toBe(68)
+      expect(health.status).toBe('healthy')
+    })
+
+    it('keeps target budget when Uang Saku is still 0 (unreceived)', () => {
+      const allowance = getAllowanceAdjustedBudget(1500000, 0)
+      expect(allowance.state).toBe('unreceived')
+      expect(allowance.isAdjustedByAllowance).toBe(false)
+      expect(allowance.effectiveBudget).toBe(1500000)
+      expect(allowance.pendingAllowance).toBe(1500000)
+
+      const health = getBudgetHealth(316270, allowance.effectiveBudget)
+      expect(health.remainingBudget).toBe(1183730)
+      expect(health.remainingHpPercentage).toBe(79)
+    })
+
+    it('caps effective budget at target limit when Uang Saku meets or exceeds target', () => {
+      const exact = getAllowanceAdjustedBudget(1500000, 1500000)
+      expect(exact.state).toBe('complete')
+      expect(exact.isAdjustedByAllowance).toBe(false)
+      expect(exact.effectiveBudget).toBe(1500000)
+      expect(exact.pendingAllowance).toBe(0)
+
+      const surplus = getAllowanceAdjustedBudget(1500000, 2200000)
+      expect(surplus.state).toBe('complete')
+      expect(surplus.isAdjustedByAllowance).toBe(false)
+      expect(surplus.effectiveBudget).toBe(1500000)
+      expect(surplus.pendingAllowance).toBe(0)
+    })
+
+    it('falls back to target budget without partial notice when allowance is undefined (all-time view)', () => {
+      const allTime = getAllowanceAdjustedBudget(1500000, undefined)
+      expect(allTime.state).toBe('complete')
+      expect(allTime.isAdjustedByAllowance).toBe(false)
+      expect(allTime.effectiveBudget).toBe(1500000)
     })
   })
 })
