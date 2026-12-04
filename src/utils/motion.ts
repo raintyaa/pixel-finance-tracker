@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 /**
  * Utilitas gerak untuk "arcade ledger".
@@ -108,22 +108,52 @@ export function runViewTransition(update: () => void): void {
 /**
  * Menutup dialog dengan animasi "CRT mati": tandai `closing`,
  * jalankan animasi keluar, baru panggil onClose setelah durasinya.
+ * Saat `active` bernilai true (bawaan), tombol Escape menutup dialog
+ * dan gulir latar belakang dikunci sementara dialog terbuka.
  */
-export function useExitAnimation(onClose: () => void, duration = 160) {
+export function useExitAnimation(onClose: () => void, duration = 160, active = true) {
   const [closing, setClosing] = useState(false)
+  const closingRef = useRef(false)
   const timeoutRef = useRef(0)
+  const onCloseRef = useRef(onClose)
 
-  const requestClose = () => {
-    if (closing) return
+  useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
+
+  const requestClose = useCallback(() => {
+    if (closingRef.current) return
+    closingRef.current = true
     setClosing(true)
     timeoutRef.current = window.setTimeout(
       () => {
+        closingRef.current = false
         setClosing(false)
-        onClose()
+        onCloseRef.current()
       },
       prefersReducedMotion() ? 0 : duration
     )
-  }
+  }, [duration])
+
+  useEffect(() => {
+    if (!active) return
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        requestClose()
+      }
+    }
+
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    document.addEventListener('keydown', handleKeyDown)
+
+    return () => {
+      document.body.style.overflow = previousOverflow
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [active, requestClose])
 
   useEffect(() => () => window.clearTimeout(timeoutRef.current), [])
 

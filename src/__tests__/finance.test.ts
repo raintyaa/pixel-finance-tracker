@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { BudgetConfig, Transaction } from '../types/finance'
-import { getBudgetHealth, isActiveExpense, isBudgetExpense } from '../utils/analytics'
+import {
+  buildTransactionPayload,
+  getBudgetHealth,
+  isActiveExpense,
+  isBudgetExpense,
+} from '../utils/analytics'
 
 describe('finance logic & accounting rules', () => {
   // Mock data transaksi autentik November
@@ -276,6 +281,123 @@ describe('finance logic & accounting rules', () => {
       expect(res.remainingHpPercentage).toBe(0)
       expect(res.remainingBudget).toBe(-300000)
       expect(res.hearts).toBe(0)
+    })
+  })
+
+  describe('Transaction Edit Status Flag Preservation', () => {
+    it('preserves isClosedToBalance when editing an archived expense', () => {
+      const archivedTx: Transaction = {
+        id: 'tx-archived-1',
+        type: 'expense',
+        amount: 50000,
+        description: 'Makan siang',
+        category: 'Makanan & Minuman',
+        date: '2026-11-10',
+        dayOfWeek: 2,
+        isClosedToBalance: true,
+      }
+
+      const edited = buildTransactionPayload(
+        {
+          type: 'expense',
+          amount: 55000,
+          description: 'Makan siang + es teh',
+          category: 'Makanan & Minuman',
+          date: '2026-11-10',
+          dayOfWeek: 2,
+        },
+        archivedTx
+      )
+
+      expect(edited.id).toBe('tx-archived-1')
+      expect(edited.amount).toBe(55000)
+      expect(edited.isClosedToBalance).toBe(true)
+      expect(isActiveExpense(edited)).toBe(false)
+    })
+
+    it('preserves isAdjustmentExpense (both false and true) when editing a balance adjustment expense', () => {
+      const transferAdjustTx: Transaction = {
+        id: 'tx-transfer-1',
+        type: 'expense',
+        amount: 200000,
+        description: 'Transfer ke DANA',
+        category: 'Penyesuaian Saldo',
+        date: '2026-11-12',
+        dayOfWeek: 4,
+        isAdjustmentExpense: false,
+      }
+
+      const editedTransfer = buildTransactionPayload(
+        {
+          type: 'expense',
+          amount: 210000,
+          description: 'Transfer ke DANA (koreksi)',
+          category: 'Penyesuaian Saldo',
+          date: '2026-11-12',
+          dayOfWeek: 4,
+        },
+        transferAdjustTx
+      )
+
+      expect(editedTransfer.isAdjustmentExpense).toBe(false)
+      expect(isActiveExpense(editedTransfer)).toBe(false)
+
+      const budgetAdjustTx: Transaction = {
+        id: 'tx-budget-adj-1',
+        type: 'expense',
+        amount: 45000,
+        description: 'Lupa catat parkir',
+        category: 'Penyesuaian Saldo',
+        date: '2026-11-12',
+        dayOfWeek: 4,
+        isAdjustmentExpense: true,
+      }
+
+      const editedBudgetAdjust = buildTransactionPayload(
+        {
+          type: 'expense',
+          amount: 48000,
+          description: 'Lupa catat parkir & tol',
+          category: 'Penyesuaian Saldo',
+          date: '2026-11-12',
+          dayOfWeek: 4,
+        },
+        budgetAdjustTx
+      )
+
+      expect(editedBudgetAdjust.isAdjustmentExpense).toBe(true)
+      expect(isBudgetExpense(editedBudgetAdjust, true)).toBe(true)
+    })
+
+    it('clears expense-only status flags if an edited expense is converted to income', () => {
+      const archivedTx: Transaction = {
+        id: 'tx-convert-1',
+        type: 'expense',
+        amount: 100000,
+        description: 'Salah catat',
+        category: 'Lain-lain',
+        date: '2026-11-15',
+        dayOfWeek: 0,
+        isClosedToBalance: true,
+        isAdjustmentExpense: false,
+      }
+
+      const converted = buildTransactionPayload(
+        {
+          type: 'income',
+          amount: 100000,
+          description: 'Refund dana',
+          category: 'Pemasukan Lain / Hadiah',
+          date: '2026-11-15',
+          dayOfWeek: 0,
+        },
+        archivedTx
+      )
+
+      expect(converted.id).toBe('tx-convert-1')
+      expect(converted.type).toBe('income')
+      expect(converted.isClosedToBalance).toBeUndefined()
+      expect(converted.isAdjustmentExpense).toBeUndefined()
     })
   })
 })

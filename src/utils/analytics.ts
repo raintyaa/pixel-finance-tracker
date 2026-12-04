@@ -25,6 +25,47 @@ export interface HistoryFilters {
   includeArchived: boolean
 }
 
+export interface TransactionDraft {
+  type: TransactionType
+  amount: number
+  description: string
+  category: string
+  date: string
+  dayOfWeek: number
+}
+
+/**
+ * Membangun objek Transaction dari form (mode tambah atau edit).
+ * Pada mode edit, status khusus pengeluaran (`isClosedToBalance` dan `isAdjustmentExpense`)
+ * dipertahankan selama tipe tetap 'expense', dan dibersihkan jika diubah menjadi 'income'.
+ */
+export function buildTransactionPayload(
+  draft: TransactionDraft,
+  initialData?: Transaction | null,
+  fallbackId?: string
+): Transaction {
+  const base: Transaction = {
+    id: initialData?.id ?? fallbackId ?? `tx-${Date.now()}-${Math.floor(Math.random() * 100000)}`,
+    type: draft.type,
+    amount: draft.amount,
+    description: draft.description,
+    category: draft.category,
+    date: draft.date,
+    dayOfWeek: draft.dayOfWeek,
+  }
+
+  if (initialData && draft.type === 'expense') {
+    if (initialData.isClosedToBalance !== undefined) {
+      base.isClosedToBalance = initialData.isClosedToBalance
+    }
+    if (initialData.isAdjustmentExpense !== undefined) {
+      base.isAdjustmentExpense = initialData.isAdjustmentExpense
+    }
+  }
+
+  return base
+}
+
 /**
  * Menentukan apakah sebuah transaksi dihitung sebagai beban pengeluaran aktif
  * (mengecualikan transaksi pemasukan, transaksi yang sudah dibukukan/reset,

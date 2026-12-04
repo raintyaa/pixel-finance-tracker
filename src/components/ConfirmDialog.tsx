@@ -16,7 +16,7 @@ export default function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
-  const { closing, requestClose } = useExitAnimation(onCancel)
+  const { closing, requestClose } = useExitAnimation(onCancel, 160, isOpen && transaction !== null)
 
   // Tidak ada transaksi terpilih atau dialog ditutup → jangan render apa pun
   if (!isOpen || !transaction) return null

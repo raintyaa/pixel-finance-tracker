@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { DEFAULT_CATEGORIES } from '../data/initialData'
 import type { Transaction, TransactionType } from '../types/finance'
+import { buildTransactionPayload } from '../utils/analytics'
 import { getDayOfWeekFromDate, getTodayDateString } from '../utils/date'
 import { useExitAnimation } from '../utils/motion'
 import {
@@ -69,17 +70,18 @@ export default function TransactionModal({
       return
     }
 
-    const newTx: Transaction = {
-      // Mode edit mempertahankan id asli; mode tambah membuat id baru
-      id: initialData?.id ?? `tx-${Date.now()}-${Math.floor(Math.random() * 100000)}`,
-      type,
-      amount: parsedAmount,
-      description: description.trim(),
-      category,
-      date,
-      // dayOfWeek selalu dihitung ulang dari tanggal terbaru
-      dayOfWeek: getDayOfWeekFromDate(date),
-    }
+    const newTx = buildTransactionPayload(
+      {
+        type,
+        amount: parsedAmount,
+        description: description.trim(),
+        category,
+        date,
+        // dayOfWeek selalu dihitung ulang dari tanggal terbaru
+        dayOfWeek: getDayOfWeekFromDate(date),
+      },
+      initialData
+    )
 
     onSubmit(newTx)
   }
