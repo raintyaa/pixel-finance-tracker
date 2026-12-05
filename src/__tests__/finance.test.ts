@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { BudgetConfig, Transaction } from '../types/finance'
 import {
   buildTransactionPayload,
-  getAllowanceAdjustedBudget,
+  getAllowanceUsage,
   getBudgetHealth,
   getMonthlyAllowanceIncome,
   isActiveExpense,
@@ -448,52 +448,39 @@ describe('finance logic & accounting rules', () => {
       expect(getMonthlyAllowanceIncome(decTxs, '2026-10')).toBe(0)
     })
 
-    it('adjusts active HP budget to partial Uang Saku (1.000.000 of 1.500.000 with 316.270 spent)', () => {
-      const allowance = getAllowanceAdjustedBudget(1500000, 1000000)
-      expect(allowance.state).toBe('partial')
-      expect(allowance.isAdjustedByAllowance).toBe(true)
-      expect(allowance.effectiveBudget).toBe(1000000)
-      expect(allowance.pendingAllowance).toBe(500000)
-      expect(allowance.targetBudget).toBe(1500000)
-
-      const health = getBudgetHealth(316270, allowance.effectiveBudget)
-      expect(health.activeBudget).toBe(1000000)
-      expect(health.remainingBudget).toBe(683730)
-      expect(health.remainingHpPercentage).toBe(68)
-      expect(health.status).toBe('healthy')
+    it('computes dedicated Uang Saku usage bar against received allowance (500.000 received, 316.270 spent)', () => {
+      const usage = getAllowanceUsage(316270, 500000)
+      expect(usage.hasAllowance).toBe(true)
+      expect(usage.received).toBe(500000)
+      expect(usage.health).not.toBeNull()
+      expect(usage.health?.activeBudget).toBe(500000)
+      expect(usage.health?.remainingBudget).toBe(183730)
+      expect(usage.health?.remainingHpPercentage).toBe(37)
+      expect(usage.health?.status).toBe('warning')
     })
 
-    it('keeps target budget when Uang Saku is still 0 (unreceived)', () => {
-      const allowance = getAllowanceAdjustedBudget(1500000, 0)
-      expect(allowance.state).toBe('unreceived')
-      expect(allowance.isAdjustedByAllowance).toBe(false)
-      expect(allowance.effectiveBudget).toBe(1500000)
-      expect(allowance.pendingAllowance).toBe(1500000)
-
-      const health = getBudgetHealth(316270, allowance.effectiveBudget)
-      expect(health.remainingBudget).toBe(1183730)
-      expect(health.remainingHpPercentage).toBe(79)
+    it('reports over-allowance status when expense exceeds received Uang Saku', () => {
+      const usage = getAllowanceUsage(620000, 500000)
+      expect(usage.hasAllowance).toBe(true)
+      expect(usage.health?.status).toBe('over')
+      expect(usage.health?.remainingHpPercentage).toBe(0)
+      expect(usage.health?.remainingBudget).toBe(-120000)
     })
 
-    it('caps effective budget at target limit when Uang Saku meets or exceeds target', () => {
-      const exact = getAllowanceAdjustedBudget(1500000, 1500000)
-      expect(exact.state).toBe('complete')
-      expect(exact.isAdjustedByAllowance).toBe(false)
-      expect(exact.effectiveBudget).toBe(1500000)
-      expect(exact.pendingAllowance).toBe(0)
-
-      const surplus = getAllowanceAdjustedBudget(1500000, 2200000)
-      expect(surplus.state).toBe('complete')
-      expect(surplus.isAdjustedByAllowance).toBe(false)
-      expect(surplus.effectiveBudget).toBe(1500000)
-      expect(surplus.pendingAllowance).toBe(0)
+    it('marks allowance as unreceived (hasAllowance: false, health: null) when Uang Saku is 0', () => {
+      const usage = getAllowanceUsage(316270, 0)
+      expect(usage.hasAllowance).toBe(false)
+      expect(usage.received).toBe(0)
+      expect(usage.health).toBeNull()
     })
 
-    it('falls back to target budget without partial notice when allowance is undefined (all-time view)', () => {
-      const allTime = getAllowanceAdjustedBudget(1500000, undefined)
-      expect(allTime.state).toBe('complete')
-      expect(allTime.isAdjustedByAllowance).toBe(false)
-      expect(allTime.effectiveBudget).toBe(1500000)
+    it('uses full received Uang Saku even when it exceeds monthly budget limit', () => {
+      const usage = getAllowanceUsage(316270, 2000000)
+      expect(usage.hasAllowance).toBe(true)
+      expect(usage.health?.activeBudget).toBe(2000000)
+      expect(usage.health?.remainingBudget).toBe(1683730)
+      expect(usage.health?.remainingHpPercentage).toBe(84)
+      expect(usage.health?.status).toBe('healthy')
     })
   })
 })

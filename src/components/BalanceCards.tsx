@@ -1,5 +1,9 @@
 import type { CSSProperties } from 'react'
-import { getAllowanceAdjustedBudget, getBudgetHealth } from '../utils/analytics'
+import {
+  type BudgetStatusLevel,
+  getAllowanceUsage,
+  getBudgetHealth,
+} from '../utils/analytics'
 import { formatRupiah } from '../utils/currency'
 import { useChangeKey, useCountUp, useIncreaseKey } from '../utils/motion'
 import {
@@ -33,6 +37,31 @@ const COIN_SPARKS: ReadonlyArray<{ dx: string; dy: string; gold: boolean }> = [
   { dx: '22px', dy: '12px', gold: true },
 ]
 
+function getHealthColors(status: BudgetStatusLevel): { barColor: string; statusColor: string } {
+  if (status === 'over') {
+    return {
+      barColor: 'bg-[var(--theme-expense)]',
+      statusColor: 'text-[var(--theme-expense-text)]',
+    }
+  }
+  if (status === 'critical') {
+    return {
+      barColor: 'bg-orange-600',
+      statusColor: 'text-orange-700',
+    }
+  }
+  if (status === 'warning') {
+    return {
+      barColor: 'bg-[var(--theme-gold)]',
+      statusColor: 'text-[var(--theme-gold-text)]',
+    }
+  }
+  return {
+    barColor: 'bg-[var(--theme-income-fill)]',
+    statusColor: 'text-[var(--theme-income)]',
+  }
+}
+
 export default function BalanceCards({
   totalIncome,
   totalExpense,
@@ -56,24 +85,16 @@ export default function BalanceCards({
   const incomeBoostKey = useIncreaseKey(realBalance)
   const expenseHitKey = useIncreaseKey(effectiveExpense)
 
-  const allowanceInfo = getAllowanceAdjustedBudget(budgetLimit, allowanceIncome)
-  const health = getBudgetHealth(effectiveExpense, allowanceInfo.effectiveBudget)
+  const health = getBudgetHealth(effectiveExpense, budgetLimit)
   const isOverBudget = health.status === 'over'
   const isNearLimit = health.status === 'critical'
+  const { barColor, statusColor } = getHealthColors(health.status)
 
-  let barColor = 'bg-[var(--theme-income-fill)]'
-  let statusColor = 'text-[var(--theme-income)]'
-
-  if (health.status === 'over') {
-    barColor = 'bg-[var(--theme-expense)]'
-    statusColor = 'text-[var(--theme-expense-text)]'
-  } else if (health.status === 'critical') {
-    barColor = 'bg-orange-600'
-    statusColor = 'text-orange-700'
-  } else if (health.status === 'warning') {
-    barColor = 'bg-[var(--theme-gold)]'
-    statusColor = 'text-[var(--theme-gold-text)]'
-  }
+  const allowanceUsage =
+    allowanceIncome !== undefined ? getAllowanceUsage(effectiveExpense, allowanceIncome) : null
+  const allowanceColors = allowanceUsage?.health
+    ? getHealthColors(allowanceUsage.health.status)
+    : null
 
   return (
     <section className="flex flex-col gap-5">
@@ -260,14 +281,6 @@ export default function BalanceCards({
               <span className="font-mono text-meta font-bold tracking-normal tabular-nums text-[var(--theme-text)] sm:text-body">
                 {formatRupiah(effectiveExpense)} / {formatRupiah(health.activeBudget)}
               </span>
-              {allowanceInfo.isAdjustedByAllowance && (
-                <span
-                  className="pixel-badge bg-[var(--theme-gold-badge)] px-2 py-0.5 font-retro text-label tracking-normal text-[var(--theme-gold-text)]"
-                  title={`Batas aktif disesuaikan ke Uang Saku cair (${formatRupiah(allowanceInfo.allowanceReceived)} dari target ${formatRupiah(allowanceInfo.targetBudget)})`}
-                >
-                  Sesuai Uang Saku
-                </span>
-              )}
               {budgetExpense !== undefined && budgetExpense !== totalExpense && (
                 <span
                   className="pixel-badge bg-[var(--theme-income-badge)] px-2 py-0.5 font-retro text-label tracking-normal text-[var(--theme-income)]"
@@ -314,36 +327,79 @@ export default function BalanceCards({
           />
         </div>
 
-        {/* Info Status Pencairan Uang Saku Bulanan (hanya tampil saat belum penuh) */}
-        {allowanceInfo.state === 'partial' && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--theme-border-subtle)] pt-2.5 text-meta">
-            <div className="flex items-center gap-2 text-[var(--theme-gold-text)]">
-              <PixelCoinIcon className="h-4 w-4 shrink-0" />
-              <p className="font-sans font-medium leading-normal">
-                Uang Saku masuk{' '}
-                <span className="font-mono font-bold tabular-nums text-[var(--theme-text)]">
-                  {formatRupiah(allowanceInfo.allowanceReceived)}
-                </span>{' '}
-                / {formatRupiah(allowanceInfo.targetBudget)}
-              </p>
-            </div>
-            <span className="font-mono text-label font-bold tracking-normal tabular-nums text-[var(--theme-gold-text)] sm:text-meta">
-              Belum masuk {formatRupiah(allowanceInfo.pendingAllowance)}
-            </span>
-          </div>
-        )}
+        {/* Bar 2: Penggunaan Pemasukan Uang Saku Bulan Ini */}
+        {allowanceUsage !== null && (
+          <div className="flex flex-col gap-2.5 border-t-2 border-[var(--theme-border-subtle)] pt-3.5">
+            {allowanceUsage.hasAllowance && allowanceUsage.health && allowanceColors ? (
+              <>
+                <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-center gap-2">
+                    <PixelCoinIcon
+                      className={`h-4 w-4 shrink-0 ${allowanceColors.statusColor}`}
+                    />
+                    <h4 className="font-retro text-label font-bold tracking-normal text-[var(--theme-text-muted)]">
+                      PENGGUNAAN UANG SAKU
+                    </h4>
+                  </div>
 
-        {allowanceInfo.state === 'unreceived' && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--theme-border-subtle)] pt-2.5 text-meta">
-            <div className="flex items-center gap-2 text-[var(--theme-text-muted)]">
-              <PixelCoinIcon className="h-4 w-4 shrink-0" />
-              <p className="font-sans font-medium leading-normal">
-                Uang Saku bulan ini belum masuk — batas sementara mengikuti target bulanan
-              </p>
-            </div>
-            <span className="font-mono text-label font-bold tracking-normal tabular-nums text-[var(--theme-text-muted)] sm:text-meta">
-              Rp 0 / {formatRupiah(allowanceInfo.targetBudget)}
-            </span>
+                  <div className="flex flex-col items-start gap-0.5 sm:items-end">
+                    <span className="font-mono text-meta font-bold tracking-normal tabular-nums text-[var(--theme-text)]">
+                      {formatRupiah(effectiveExpense)} / {formatRupiah(allowanceUsage.received)}
+                    </span>
+                    <span className="font-mono text-label tracking-normal tabular-nums text-[var(--theme-text-muted)]">
+                      {allowanceUsage.health.status === 'over' ? (
+                        <>
+                          0% HP • Melebihi uang saku{' '}
+                          {formatRupiah(Math.abs(allowanceUsage.health.remainingBudget))}
+                        </>
+                      ) : (
+                        <>
+                          {allowanceUsage.health.remainingHpPercentage}% tersisa • Sisa uang saku{' '}
+                          {formatRupiah(allowanceUsage.health.remainingBudget)}
+                        </>
+                      )}
+                    </span>
+                  </div>
+                </div>
+
+                <div
+                  key={expenseHitKey > 0 ? `saku-hit-${expenseHitKey}` : 'saku-rest'}
+                  role="progressbar"
+                  aria-label="Sisa penggunaan pemasukan uang saku bulan ini"
+                  aria-valuenow={allowanceUsage.health.remainingHpPercentage}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  className={`pixel-meter relative h-4 w-full overflow-hidden p-0.5 ${
+                    allowanceUsage.health.status === 'over'
+                      ? 'bg-[var(--theme-expense-surface)]'
+                      : 'bg-[var(--theme-card-subtle)]'
+                  } ${expenseHitKey > 0 ? 'motion-hp-hit' : ''}`}
+                >
+                  <div
+                    className={`pixel-bar-fill motion-health-fill h-full w-full ${allowanceColors.barColor}`}
+                    style={{
+                      transform: `scaleX(${allowanceUsage.health.remainingHpPercentage / 100})`,
+                    }}
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="pixel-gauge-grid pointer-events-none absolute inset-0"
+                  />
+                </div>
+              </>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-meta">
+                <div className="flex items-center gap-2 text-[var(--theme-text-muted)]">
+                  <PixelCoinIcon className="h-4 w-4 shrink-0" />
+                  <h4 className="font-retro text-label font-bold tracking-normal">
+                    PENGGUNAAN UANG SAKU
+                  </h4>
+                </div>
+                <p className="font-sans text-meta font-medium leading-normal text-[var(--theme-text-muted)]">
+                  Uang saku belum masuk
+                </p>
+              </div>
+            )}
           </div>
         )}
 

@@ -191,15 +191,10 @@ export function filterTransactions(
 
 export type BudgetStatusLevel = 'healthy' | 'warning' | 'critical' | 'over'
 
-export type AllowanceBudgetState = 'unreceived' | 'partial' | 'complete'
-
-export interface AllowanceBudgetInfo {
-  targetBudget: number
-  effectiveBudget: number
-  allowanceReceived: number
-  pendingAllowance: number
-  state: AllowanceBudgetState
-  isAdjustedByAllowance: boolean
+export interface AllowanceUsageInfo {
+  received: number
+  hasAllowance: boolean
+  health: BudgetHealth | null
 }
 
 export const ALLOWANCE_CATEGORY = 'Uang Saku'
@@ -222,59 +217,27 @@ export function getMonthlyAllowanceIncome(
 }
 
 /**
- * Menyesuaikan batas anggaran efektif berdasarkan pemasukan 'Uang Saku' bulan berjalan:
- * - Uang Saku = 0: tetap memakai targetBudget ('unreceived')
- * - 0 < Uang Saku < targetBudget: batas efektif mengikuti Uang Saku cair ('partial')
- * - Uang Saku >= targetBudget: mentok di targetBudget sebagai batas disiplin ('complete')
+ * Menghitung bar penggunaan pemasukan 'Uang Saku' bulan berjalan:
+ * - Jika belum ada uang saku masuk (0): hasAllowance = false, health = null
+ * - Jika ada uang saku masuk (> 0): kesehatan bar dihitung terhadap nominal uang saku cair tersebut
  */
-export function getAllowanceAdjustedBudget(
-  targetLimit: number,
-  allowanceReceived?: number
-): AllowanceBudgetInfo {
-  const targetBudget = targetLimit > 0 ? targetLimit : 1500000
-
-  if (allowanceReceived === undefined) {
+export function getAllowanceUsage(
+  expense: number,
+  allowanceIncome: number
+): AllowanceUsageInfo {
+  const received = Math.max(0, allowanceIncome)
+  if (received === 0) {
     return {
-      targetBudget,
-      effectiveBudget: targetBudget,
-      allowanceReceived: targetBudget,
-      pendingAllowance: 0,
-      state: 'complete',
-      isAdjustedByAllowance: false,
-    }
-  }
-
-  const safeAllowance = Math.max(0, allowanceReceived)
-
-  if (safeAllowance === 0) {
-    return {
-      targetBudget,
-      effectiveBudget: targetBudget,
-      allowanceReceived: 0,
-      pendingAllowance: targetBudget,
-      state: 'unreceived',
-      isAdjustedByAllowance: false,
-    }
-  }
-
-  if (safeAllowance < targetBudget) {
-    return {
-      targetBudget,
-      effectiveBudget: safeAllowance,
-      allowanceReceived: safeAllowance,
-      pendingAllowance: targetBudget - safeAllowance,
-      state: 'partial',
-      isAdjustedByAllowance: true,
+      received: 0,
+      hasAllowance: false,
+      health: null,
     }
   }
 
   return {
-    targetBudget,
-    effectiveBudget: targetBudget,
-    allowanceReceived: safeAllowance,
-    pendingAllowance: 0,
-    state: 'complete',
-    isAdjustedByAllowance: false,
+    received,
+    hasAllowance: true,
+    health: getBudgetHealth(expense, received),
   }
 }
 
