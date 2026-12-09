@@ -1,12 +1,15 @@
 import { INITIAL_TRANSACTIONS } from '../data/initialData'
-import type { BudgetConfig, Transaction } from '../types/finance'
+import type { BudgetConfig, LegacyTransaction, Transaction } from '../types/finance'
+import { migrateLedgerV4ToV5, migrateLegacyTransaction } from './ledgerMigration'
 
 /**
  * Utilitas persistensi data transaksi dan batas budget di LocalStorage.
  * Menggunakan Web Storage API bawaan browser tanpa dependensi tambahan.
  */
-export const STORAGE_KEY = 'pixel_ledger_transactions_v4'
-export const STORAGE_BACKUP_KEY = 'pixel_ledger_transactions_backup_v4'
+export const STORAGE_KEY = 'pixel_ledger_transactions_v5'
+export const STORAGE_BACKUP_KEY = 'pixel_ledger_transactions_backup_v5'
+export const LEGACY_V4_STORAGE_KEY = 'pixel_ledger_transactions_v4'
+export const LEGACY_V4_BACKUP_KEY = 'pixel_ledger_transactions_backup_v4'
 export const STORAGE_BUDGET_KEY = 'pixel_ledger_budget_v1'
 export const STORAGE_THEME_KEY = 'pixel_ledger_theme_v1'
 
@@ -28,8 +31,18 @@ function getStorage(): Storage | null {
   }
 }
 
+function parseTransactionArray(raw: string | null): LegacyTransaction[] | null {
+  if (!raw) return null
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    return Array.isArray(parsed) ? (parsed as LegacyTransaction[]) : null
+  } catch {
+    return null
+  }
+}
+
 /**
- * Membaca transaksi dari LocalStorage.
+ * Membaca transaksi dari LocalStorage (v5) dengan auto-migrasi satu kali dari v4 tanpa menghapus arsip v4.
  * Jika data kosong, rusak, atau gagal di-parse, gunakan data awal sebagai fallback aman.
  */
 export function loadTransactions(): Transaction[] {
@@ -37,31 +50,41 @@ export function loadTransactions(): Transaction[] {
   if (!storage) return INITIAL_TRANSACTIONS
 
   try {
-    // Bersihkan data contoh atau transaksi uji coba versi lama jika ada
+    // Bersihkan data contoh versi lama (v1-v3), PERTAHANKAN v4 sebagai arsip baca-saja
     storage.removeItem('pixel_ledger_transactions_v1')
     storage.removeItem('pixel_ledger_transactions_v2')
     storage.removeItem('pixel_ledger_transactions_v3')
     storage.removeItem('pixel_ledger_transactions_backup')
     storage.removeItem('pixel_ledger_transactions_backup_v3')
 
-    const raw = storage.getItem(STORAGE_KEY)
-    if (!raw) {
-      // Fallback ke snapshot cadangan jika ada
-      const backup = storage.getItem(STORAGE_BACKUP_KEY)
-      if (backup) {
-        const parsedBackup: unknown = JSON.parse(backup)
-        if (Array.isArray(parsedBackup) && parsedBackup.length > 0) {
-          storage.setItem(STORAGE_KEY, backup)
-          return parsedBackup as Transaction[]
-        }
-      }
-      return INITIAL_TRANSACTIONS
+    // 1. Data v5 utama
+    const primaryV5 = parseTransactionArray(storage.getItem(STORAGE_KEY))
+    if (primaryV5 !== null) {
+      return primaryV5.map(migrateLegacyTransaction)
     }
 
-    const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return INITIAL_TRANSACTIONS
+    // 2. Fallback ke snapshot cadangan v5 jika ada
+    const backupV5 = parseTransactionArray(storage.getItem(STORAGE_BACKUP_KEY))
+    if (backupV5 !== null && backupV5.length > 0) {
+      const normalized = backupV5.map(migrateLegacyTransaction)
+      storage.setItem(STORAGE_KEY, JSON.stringify(normalized))
+      return normalized
+    }
 
-    return parsed as Transaction[]
+    // 3. Auto-migrasi satu kali dari v4 (utama atau backup v4) ke v5 (arsip v4 tetap utuh)
+    const legacyV4 =
+      parseTransactionArray(storage.getItem(LEGACY_V4_STORAGE_KEY)) ??
+      parseTransactionArray(storage.getItem(LEGACY_V4_BACKUP_KEY))
+
+    if (legacyV4 !== null && legacyV4.length > 0) {
+      const migrated = migrateLedgerV4ToV5(legacyV4)
+      const serialized = JSON.stringify(migrated)
+      storage.setItem(STORAGE_KEY, serialized)
+      storage.setItem(STORAGE_BACKUP_KEY, serialized)
+      return migrated
+    }
+
+    return INITIAL_TRANSACTIONS
   } catch (error) {
     console.warn('Gagal membaca transaksi dari LocalStorage:', error)
     return INITIAL_TRANSACTIONS
@@ -87,7 +110,7 @@ export function saveTransactions(transactions: Transaction[]): void {
 }
 
 /**
- * Menghapus data transaksi dari LocalStorage.
+ * Menghapus data transaksi dari LocalStorage (termasuk arsip v4 agar reset pabrik bersih).
  * Data awal akan dimuat kembali pada pembacaan berikutnya.
  */
 export function resetTransactionsToDefault(): void {
@@ -97,6 +120,8 @@ export function resetTransactionsToDefault(): void {
   try {
     storage.removeItem(STORAGE_KEY)
     storage.removeItem(STORAGE_BACKUP_KEY)
+    storage.removeItem(LEGACY_V4_STORAGE_KEY)
+    storage.removeItem(LEGACY_V4_BACKUP_KEY)
     storage.removeItem('pixel_ledger_transactions_v1')
     storage.removeItem('pixel_ledger_transactions_v2')
     storage.removeItem('pixel_ledger_transactions_v3')
