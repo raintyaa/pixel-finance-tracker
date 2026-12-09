@@ -22,6 +22,7 @@ export const DEFAULT_CATEGORIES: Category[] = [
 export const INITIAL_TRANSACTIONS: Transaction[] = [
     {
         id: 'tx-initial-balance',
+        kind: 'opening_balance',
         type: 'income',
         amount: 1308855,
         description: 'Saldo Awal Akumulasi Kas',
@@ -31,6 +32,7 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
     },
     {
         id: 'tx-income-nov',
+        kind: 'income',
         type: 'income',
         amount: 1500000,
         description: 'Pemasukan Kas November',
@@ -40,6 +42,7 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
     },
     {
         id: 'tx-nov-geprek',
+        kind: 'expense',
         type: 'expense',
         amount: 10000,
         description: 'Beli Ayam Geprek',
@@ -49,6 +52,7 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
     },
     {
         id: 'tx-nov-beras',
+        kind: 'expense',
         type: 'expense',
         amount: 57500,
         description: 'Beli Beras',
@@ -58,6 +62,7 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
     },
     {
         id: 'tx-nov-listrik',
+        kind: 'expense',
         type: 'expense',
         amount: 36500,
         description: 'Beli Token Listrik',
@@ -67,6 +72,7 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
     },
     {
         id: 'tx-nov-bensin',
+        kind: 'expense',
         type: 'expense',
         amount: 20000,
         description: 'bensin',
@@ -76,6 +82,7 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
     },
     {
         id: 'tx-nov-kopi',
+        kind: 'expense',
         type: 'expense',
         amount: 17000,
         description: 'Beli Kopi',

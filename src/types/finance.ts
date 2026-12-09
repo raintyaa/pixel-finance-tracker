@@ -1,5 +1,12 @@
-// 1. Tipe Transaksi: Pengeluaran (expense) atau Uang Masuk / Pemasukan (income)
+// 1. Tipe Arah Kas: Pengeluaran (expense) atau Pemasukan (income)
 export type TransactionType = 'expense' | 'income'
+
+// 1B. Klasifikasi Akuntansi Tegas (v5)
+export type TransactionKind =
+    | 'income'
+    | 'expense'
+    | 'opening_balance'
+    | 'adjustment'
 
 // 2. Definisi Kategori
 export interface Category {
@@ -9,18 +16,37 @@ export interface Category {
     type: TransactionType
 }
 
-// 3. Model Utama Transaksi Harian
+// 3. Model Utama Transaksi Harian (Accounting Engine v5)
 export interface Transaction {
     id: string
+    kind?: TransactionKind // Klasifikasi akuntansi eksplisit (diwajibkan pada finalisasi v5)
     type: TransactionType
-    amount: number // Nominal uang (contoh: 25000)
+    amount: number // Nominal uang bulat non-negatif dalam Rupiah (contoh: 25000)
     description: string // Keterangan transaksi (contoh: "Makan siang nasi padang")
     category: string // Nama atau ID kategori
     date: string // Format ISO "YYYY-MM-DD"
     dayOfWeek: number // 0 = Minggu, 1 = Senin, 2 = Selasa, ..., 6 = Sabtu
-    isClosedToBalance?: boolean // Ditutup buku / di-reset dari pengeluaran bulanan tanpa mengubah saldo kas riil
-    isAdjustmentExpense?: boolean // Apakah penyesuaian saldo dihitung sebagai beban pengeluaran bulanan
-    balanceAmount?: number // Kontribusi nominal ke Sisa Saldo Kas jika berbeda dari amount (mis. edit pemasukan tanpa mengubah saldo)
+    /** @deprecated Dipertahankan sementara selama migrasi bertahap v4 -> v5 */
+    isClosedToBalance?: boolean
+    /** @deprecated Dipertahankan sementara selama migrasi bertahap v4 -> v5 */
+    isAdjustmentExpense?: boolean
+    /** @deprecated Dipertahankan sementara selama migrasi bertahap v4 -> v5 */
+    balanceAmount?: number
+}
+
+// 3B. Model Transaksi Legacy (v4 & Backup v1.0) untuk Migrasi Deterministik
+export interface LegacyTransaction {
+    id: string
+    kind?: TransactionKind
+    type: TransactionType
+    amount: number
+    description: string
+    category: string
+    date: string
+    dayOfWeek: number
+    isClosedToBalance?: boolean
+    isAdjustmentExpense?: boolean
+    balanceAmount?: number
 }
 
 // 4. Model Navigasi Periode Mingguan (Bulan & Minggu ke-N)
@@ -32,7 +58,45 @@ export interface WeekPeriod {
     endDate: string // Tanggal akhir minggu (Hari Sabtu)
 }
 
-// 5. Model Ringkasan Keuangan Mingguan
+// 5. Model Ringkasan Keuangan Periode, Harian, Mingguan & Integritas Buku Kas
+export interface PeriodSummary {
+    totalIncome: number
+    totalExpense: number
+    netCashFlow: number
+    savingsRate: number | null
+    adjustmentNet: number
+    openingBalanceTotal: number
+    activeIncomeCount: number
+    activeExpenseCount: number
+}
+
+export interface DayLedgerSummary {
+    dayIncome: number
+    dayExpense: number
+    netFlow: number
+    transactionCount: number
+}
+
+export interface WeekLedgerSummary {
+    totalIncome: number
+    totalExpense: number
+    netCashFlow: number
+    avgDailyExpense: number
+    maxDailyExpense: number
+    transactionCount: number
+}
+
+export interface LedgerIntegrityReport {
+    isBalanced: boolean
+    realBalance: number
+    expectedBalance: number
+    openingBalanceTotal: number
+    allTimeIncome: number
+    allTimeExpense: number
+    allTimeAdjustmentNet: number
+    invalidAmountCount: number
+}
+
 export interface WeeklySummary {
     totalIncome: number
     totalExpense: number
@@ -43,7 +107,8 @@ export interface WeeklySummary {
 export interface BudgetConfig {
     monthlyLimit: number // Batas pengeluaran bulanan dalam Rupiah (contoh: 2500000)
     categoryLimits?: Record<string, number> // Batas opsional per kategori
-    excludeAdjustmentsFromBudget?: boolean // Abaikan Penyesuaian Saldo dari perhitungan HP Bar Budget
+    /** @deprecated Dipertahankan sementara selama migrasi bertahap v4 -> v5 */
+    excludeAdjustmentsFromBudget?: boolean
 }
 
 // 7. Model Cadangan Data Eksternal (Hari 12)
