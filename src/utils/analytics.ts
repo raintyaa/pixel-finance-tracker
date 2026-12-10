@@ -1,6 +1,21 @@
 import { DEFAULT_CATEGORIES } from '../data/initialData'
 import type { Transaction, TransactionType } from '../types/finance'
 import { DAYS_OF_WEEK } from './date'
+import {
+  ALLOWANCE_CATEGORY,
+  applyTransactionEdit,
+  calculateRealBalance,
+  getMonthlyAllowanceIncome,
+  isNonOperationalEntry,
+  isOperationalExpense,
+} from './ledger'
+
+export {
+  ALLOWANCE_CATEGORY,
+  applyTransactionEdit,
+  calculateRealBalance,
+  getMonthlyAllowanceIncome,
+}
 
 export interface CategoryStat {
   category: string
@@ -45,101 +60,39 @@ export interface BuildTransactionOptions {
 }
 
 /**
- * Mengembalikan nominal kontribusi transaksi terhadap Sisa Saldo Kas riil.
- * Untuk transaksi normal, nilainya sama dengan `tx.amount`.
+ * @deprecated Gunakan `getSignedCashFlow` di `ledger.ts`. Dipertahankan sementara hingga Commit finalisasi tipe v5.
  */
 export function getTransactionBalanceAmount(tx: Transaction): number {
   return tx.balanceAmount !== undefined ? tx.balanceAmount : tx.amount
 }
 
 /**
- * Menghitung Sisa Saldo Kas riil keseluruhan dari seluruh riwayat transaksi,
- * menghormati `balanceAmount` jika ada pemasukan yang diubah tanpa memengaruhi saldo.
- */
-export function calculateRealBalance(transactions: Transaction[]): number {
-  const allTimeIncome = transactions
-    .filter((tx) => tx.type === 'income')
-    .reduce((acc, tx) => acc + getTransactionBalanceAmount(tx), 0)
-
-  const allTimeExpense = transactions
-    .filter((tx) => tx.type === 'expense')
-    .reduce((acc, tx) => acc + getTransactionBalanceAmount(tx), 0)
-
-  return allTimeIncome - allTimeExpense
-}
-
-/**
- * Membangun objek Transaction dari form (mode tambah atau edit).
- * - Pada mode edit pengeluaran: mempertahankan `isClosedToBalance` dan `isAdjustmentExpense`.
- * - Pada mode edit pemasukan: jika `affectBalance === false`, `balanceAmount` dikunci pada
- *   kontribusi saldo sebelumnya sehingga Sisa Saldo Kas tidak berubah, sementara `amount`
- *   tetap diperbarui untuk kartu Uang Masuk.
+ * Membangun objek Transaction dari form melalui `applyTransactionEdit` di core ledger.
  */
 export function buildTransactionPayload(
   draft: TransactionDraft,
   initialData?: Transaction | null,
   options?: BuildTransactionOptions
 ): Transaction {
-  const base: Transaction = {
-    id:
-      initialData?.id ??
-      options?.fallbackId ??
-      `tx-${Date.now()}-${Math.floor(Math.random() * 100000)}`,
-    type: draft.type,
-    amount: draft.amount,
-    description: draft.description,
-    category: draft.category,
-    date: draft.date,
-    dayOfWeek: draft.dayOfWeek,
-  }
-
-  if (initialData && draft.type === 'expense') {
-    if (initialData.isClosedToBalance !== undefined) {
-      base.isClosedToBalance = initialData.isClosedToBalance
-    }
-    if (initialData.isAdjustmentExpense !== undefined) {
-      base.isAdjustmentExpense = initialData.isAdjustmentExpense
-    }
-  }
-
-  if (initialData && initialData.type === 'income' && draft.type === 'income') {
-    const prevBalanceAmount = getTransactionBalanceAmount(initialData)
-    const affectBalance = options?.affectBalance ?? true
-    const nextBalanceAmount = affectBalance
-      ? prevBalanceAmount + (draft.amount - initialData.amount)
-      : prevBalanceAmount
-
-    if (nextBalanceAmount !== draft.amount) {
-      base.balanceAmount = nextBalanceAmount
-    }
-  }
-
-  return base
+  return applyTransactionEdit(draft, initialData, options).primary
 }
 
 /**
- * Menentukan apakah sebuah transaksi dihitung sebagai beban pengeluaran aktif
- * (mengecualikan transaksi pemasukan, transaksi yang sudah dibukukan/reset,
- * dan penyesuaian saldo non-beban).
+ * Menentukan apakah sebuah transaksi dihitung sebagai beban pengeluaran operasional aktif.
  */
 export function isActiveExpense(tx: Transaction): boolean {
-  return tx.type === 'expense' && !tx.isClosedToBalance && tx.isAdjustmentExpense !== false
+  return isOperationalExpense(tx)
 }
 
 /**
- * Menentukan apakah sebuah transaksi memotong batas budget bulanan.
- * - Transaksi penyesuaian yang secara eksplisit dicentang sebagai pengeluaran (isAdjustmentExpense === true)
- *   wajib masuk perhitungan budget.
- * - Transaksi 'Penyesuaian Saldo' lama (isAdjustmentExpense === undefined) mengikuti flag legacy excludeLegacyAdjustments.
+ * Menentukan apakah sebuah transaksi memotong batas budget bulanan (identik dengan pengeluaran aktif).
  */
 export function isBudgetExpense(
   tx: Transaction,
-  excludeLegacyAdjustments = true
+  _excludeLegacyAdjustments = true
 ): boolean {
-  if (!isActiveExpense(tx)) return false
-  if (tx.isAdjustmentExpense === true) return true
-  if (excludeLegacyAdjustments && tx.category === 'Penyesuaian Saldo') return false
-  return true
+  void _excludeLegacyAdjustments
+  return isOperationalExpense(tx)
 }
 
 /**
@@ -223,7 +176,7 @@ export function filterTransactions(
         return false
       }
 
-      if (!filters.includeArchived && (tx.isClosedToBalance || tx.isAdjustmentExpense === false)) {
+      if (!filters.includeArchived && isNonOperationalEntry(tx)) {
         return false
       }
 
@@ -246,25 +199,6 @@ export interface AllowanceUsageInfo {
   received: number
   hasAllowance: boolean
   health: BudgetHealth | null
-}
-
-export const ALLOWANCE_CATEGORY = 'Uang Saku'
-
-/**
- * Menghitung total pemasukan berkategori 'Uang Saku' untuk bulan tertentu (YYYY-MM).
- */
-export function getMonthlyAllowanceIncome(
-  transactions: Transaction[],
-  monthPrefix: string
-): number {
-  return transactions
-    .filter(
-      (tx) =>
-        tx.type === 'income' &&
-        tx.category === ALLOWANCE_CATEGORY &&
-        tx.date.startsWith(monthPrefix)
-    )
-    .reduce((sum, tx) => sum + tx.amount, 0)
 }
 
 /**
