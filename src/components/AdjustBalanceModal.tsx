@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import type { Transaction } from '../types/finance'
 import { formatRupiah } from '../utils/currency'
-import { getDayOfWeekFromDate, getTodayDateString } from '../utils/date'
+import { getTodayDateString } from '../utils/date'
+import { createReconciliationEntries } from '../utils/ledger'
 import { useExitAnimation } from '../utils/motion'
 import {
   PixelCheckIcon,
@@ -32,8 +33,8 @@ export default function AdjustBalanceModal({
   const [customNote, setCustomNote] = useState<string>('')
   const [error, setError] = useState<string>('')
 
-  // Opsi penetapan beban pengeluaran (Poin 1)
-  const [treatAsExpense, setTreatAsExpense] = useState<boolean>(false)
+  // Opsi pencatatan operasional simetris (selisih turun -> Pengeluaran, selisih naik -> Pemasukan)
+  const [treatAsOperational, setTreatAsOperational] = useState<boolean>(false)
 
   // Opsi biaya admin transfer (Poin 1)
   const [hasAdminFee, setHasAdminFee] = useState<boolean>(false)
@@ -66,7 +67,7 @@ export default function AdjustBalanceModal({
       return
     }
 
-    if (hasAdminFee && (isNaN(parsedAdminFee) || parsedAdminFee <= 0)) {
+    if (difference < 0 && hasAdminFee && (isNaN(parsedAdminFee) || parsedAdminFee <= 0)) {
       setError('Masukkan nominal biaya admin yang valid atau hilangkan centang biaya admin.')
       return
     }
@@ -76,74 +77,16 @@ export default function AdjustBalanceModal({
       return
     }
 
-    const generatedTxs: Transaction[] = []
-    const now = Date.now()
-
-    if (difference < 0) {
-      const totalDecrease = Math.abs(difference)
-
-      if (hasAdminFee && parsedAdminFee > 0) {
-        const actualAdminFee = Math.min(parsedAdminFee, totalDecrease)
-        const remainingDecrease = totalDecrease - actualAdminFee
-
-        // 1. Transaksi Biaya Admin (PASTI dihitung sebagai Pengeluaran Riil)
-        generatedTxs.push({
-          id: `tx-${now}-admin-fee`,
-          type: 'expense',
-          amount: actualAdminFee,
-          description: adminFeeNote.trim() || 'Biaya Admin Transfer',
-          category: 'Biaya Admin',
-          date,
-          dayOfWeek: getDayOfWeekFromDate(date),
-          isAdjustmentExpense: true,
-        })
-
-        // 2. Transaksi Sisa Penyesuaian Saldo (Bisa dipilih apakah Beban atau Bukan)
-        if (remainingDecrease > 0) {
-          generatedTxs.push({
-            id: `tx-${now}-adjust-bal`,
-            type: 'expense',
-            amount: remainingDecrease,
-            description:
-              customNote.trim() ||
-              (treatAsExpense
-                ? 'Penyesuaian Saldo (Pengeluaran tak tercatat)'
-                : 'Transfer / Penyesuaian Kas'),
-            category: 'Penyesuaian Saldo',
-            date,
-            dayOfWeek: getDayOfWeekFromDate(date),
-            isAdjustmentExpense: treatAsExpense,
-          })
-        }
-      } else {
-        // Tanpa Biaya Admin
-        generatedTxs.push({
-          id: `tx-${now}-${Math.floor(Math.random() * 100000)}`,
-          type: 'expense',
-          amount: totalDecrease,
-          description:
-            customNote.trim() ||
-            (treatAsExpense
-              ? 'Penyesuaian Saldo (Pengeluaran tak tercatat)'
-              : 'Transfer / Penyesuaian Kas'),
-          category: 'Penyesuaian Saldo',
-          date,
-          dayOfWeek: getDayOfWeekFromDate(date),
-          isAdjustmentExpense: treatAsExpense,
-        })
-      }
-    } else {
-      // Saldo Bertambah (Pemasukan)
-      generatedTxs.push({
-        id: `tx-${now}-${Math.floor(Math.random() * 100000)}`,
-        type: 'income',
-        amount: difference,
-        description: customNote.trim() || 'Penyesuaian Saldo (Koreksi Pemasukan)',
-        category: 'Penyesuaian Saldo',
-        date,
-        dayOfWeek: getDayOfWeekFromDate(date),
-      })
-    }
+    const generatedTxs = createReconciliationEntries({
+      currentBalance,
+      targetBalance: parsedTarget,
+      date,
+      customNote,
+      treatAsOperational,
+      hasAdminFee: difference < 0 && hasAdminFee,
+      adminFeeAmount: parsedAdminFee,
+      adminFeeNote,
+    })
 
     onSubmit(generatedTxs)
   }
@@ -211,7 +154,7 @@ export default function AdjustBalanceModal({
               <input
                 type="number"
                 min={0}
-                step="any"
+                step={1}
                 autoFocus
                 value={targetBalance}
                 onChange={(e) => {
@@ -244,7 +187,7 @@ export default function AdjustBalanceModal({
                     ) : difference > 0 ? (
                       <>
                         <PixelTrendIcon direction="up" className="h-4 w-4" />
-                        <span>Selisih Bertambah (Pemasukan)</span>
+                        <span>Selisih Bertambah</span>
                       </>
                     ) : (
                       <>
@@ -283,18 +226,18 @@ export default function AdjustBalanceModal({
                 <label className="flex cursor-pointer items-start gap-2.5">
                   <input
                     type="checkbox"
-                    checked={treatAsExpense}
-                    onChange={(e) => setTreatAsExpense(e.target.checked)}
+                    checked={treatAsOperational}
+                    onChange={(e) => setTreatAsOperational(e.target.checked)}
                     className="mt-0.5 h-4 w-4 cursor-pointer accent-[var(--theme-gold)]"
                   />
                   <div className="min-w-0">
                     <span className="font-sans text-meta font-bold text-[var(--theme-text)]">
-                      Tetapkan selisih saldo sebagai Pengeluaran Bulanan
+                      Catat selisih sebagai Pengeluaran Bulanan
                     </span>
                     <p className="mt-0.5 font-sans text-label leading-normal tracking-normal text-[var(--theme-text-muted)]">
-                      {treatAsExpense
-                        ? 'Selisih akan memotong batas budget bulanan.'
-                        : 'Hanya koreksi kas (TIDAK membebani kartu Pengeluaran & HP Bar budget).'}
+                      {treatAsOperational
+                        ? 'Selisih dicatat sebagai pengeluaran operasional dan memotong batas budget.'
+                        : 'Hanya koreksi kas / transfer (TIDAK membebani kartu Pengeluaran & HP Bar budget).'}
                     </p>
                   </div>
                 </label>
@@ -374,6 +317,34 @@ export default function AdjustBalanceModal({
                     </div>
                   )}
                 </div>
+              </div>
+            )}
+
+            {/* Pengaturan Simetris jika Selisih Bertambah */}
+            {difference !== null && difference > 0 && (
+              <div className="flex flex-col gap-3 border-b-2 border-[var(--theme-border-subtle)] pb-3.5">
+                <h3 className="font-retro text-label font-bold tracking-normal text-[var(--theme-text)]">
+                  PENGATURAN STATUS PEMASUKAN
+                </h3>
+
+                <label className="flex cursor-pointer items-start gap-2.5">
+                  <input
+                    type="checkbox"
+                    checked={treatAsOperational}
+                    onChange={(e) => setTreatAsOperational(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 cursor-pointer accent-[var(--theme-gold)]"
+                  />
+                  <div className="min-w-0">
+                    <span className="font-sans text-meta font-bold text-[var(--theme-text)]">
+                      Catat selisih sebagai Pemasukan Periode Ini
+                    </span>
+                    <p className="mt-0.5 font-sans text-label leading-normal tracking-normal text-[var(--theme-text-muted)]">
+                      {treatAsOperational
+                        ? 'Selisih dicatat sebagai pemasukan operasional dan menambah kartu Uang Masuk.'
+                        : 'Hanya koreksi kas naik (TIDAK menambah kartu Uang Masuk periode ini).'}
+                    </p>
+                  </div>
+                </label>
               </div>
             )}
 
