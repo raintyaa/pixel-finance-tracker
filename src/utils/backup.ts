@@ -1,5 +1,27 @@
-import type { BackupData, BudgetConfig, Transaction } from '../types/finance'
+import type {
+  BackupData,
+  BudgetConfig,
+  LegacyTransaction,
+  Transaction,
+  TransactionKind,
+} from '../types/finance'
 import { DAYS_OF_WEEK, getTodayDateString } from './date'
+import { getSignedCashFlow, resolveTransactionKind } from './ledger'
+import { migrateLedgerV4ToV5, migrateLegacyTransaction } from './ledgerMigration'
+
+const VALID_KINDS: readonly TransactionKind[] = [
+  'income',
+  'expense',
+  'opening_balance',
+  'adjustment',
+]
+
+const KIND_LABELS: Record<TransactionKind, string> = {
+  income: 'Pemasukan',
+  expense: 'Pengeluaran',
+  opening_balance: 'Saldo Awal',
+  adjustment: 'Koreksi Kas',
+}
 
 /**
  * Utilitas untuk mengunduh string konten ke perangkat pengguna
@@ -23,7 +45,7 @@ export function downloadFile(filename: string, content: string, mimeType: string
 export function exportToJson(transactions: Transaction[], budget?: BudgetConfig): void {
   const todayIso = getTodayDateString()
   const backupPayload: BackupData = {
-    version: '1.0',
+    version: '2.0',
     exportedAt: new Date().toISOString(),
     appName: 'Pixel Ledger',
     transactions,
@@ -54,32 +76,29 @@ export function exportToCsv(transactions: Transaction[]): void {
     'ID Transaksi',
     'Tanggal',
     'Hari',
-    'Tipe',
+    'Jenis Akuntansi',
+    'Arah Kas',
     'Kategori',
     'Keterangan',
     'Nominal (Rp)',
-    'Status Buku',
+    'Dampak Saldo Kas (Rp)',
   ]
 
   const rows = transactions.map((tx) => {
     const dayName = DAYS_OF_WEEK[tx.dayOfWeek] || '-'
-    const typeLabel = tx.type === 'income' ? 'Pemasukan' : 'Pengeluaran'
-    let statusLabel = 'Normal'
-    if (tx.isClosedToBalance) {
-      statusLabel = 'Dibukukan (Reset)'
-    } else if (tx.isAdjustmentExpense === false) {
-      statusLabel = 'Koreksi Saldo / Transfer'
-    }
+    const kind = resolveTransactionKind(tx)
+    const cashDirection = tx.type === 'income' ? 'Masuk (+)' : 'Keluar (-)'
 
     return [
       escapeCsv(tx.id),
       escapeCsv(tx.date),
       escapeCsv(dayName),
-      escapeCsv(typeLabel),
+      escapeCsv(KIND_LABELS[kind]),
+      escapeCsv(cashDirection),
       escapeCsv(tx.category),
       escapeCsv(tx.description),
       tx.amount,
-      escapeCsv(statusLabel),
+      getSignedCashFlow(tx),
     ].join(',')
   })
 
@@ -123,14 +142,16 @@ export function validateAndParseBackupJson(rawJson: string): ParseResult {
     }
 
     // Validasi setiap item transaksi
-    const validatedTransactions: Transaction[] = []
+    const validatedLegacy: LegacyTransaction[] = []
+    let needsLegacyMigration = payload.version !== '2.0'
+
     for (let i = 0; i < txList.length; i++) {
       const item = txList[i]
       if (!item || typeof item !== 'object') {
         return { valid: false, error: `Transaksi pada indeks #${i + 1} bukan objek yang valid.` }
       }
 
-      const tx = item as Partial<Transaction>
+      const tx = item as Partial<LegacyTransaction>
 
       if (!tx.id || typeof tx.id !== 'string') {
         return { valid: false, error: `Transaksi pada indeks #${i + 1} tidak memiliki ID yang valid.` }
@@ -158,23 +179,39 @@ export function validateAndParseBackupJson(rawJson: string): ParseResult {
         }
       }
 
-      validatedTransactions.push({
+      const validKind =
+        tx.kind && VALID_KINDS.includes(tx.kind) ? tx.kind : undefined
+
+      if (
+        !validKind ||
+        tx.isClosedToBalance !== undefined ||
+        tx.isAdjustmentExpense !== undefined ||
+        tx.balanceAmount !== undefined
+      ) {
+        needsLegacyMigration = true
+      }
+
+      validatedLegacy.push({
         id: String(tx.id),
+        kind: validKind,
         type: tx.type,
         amount,
         description: String(tx.description || ''),
         category: String(tx.category || 'Lain-lain'),
         date: tx.date,
         dayOfWeek: typeof tx.dayOfWeek === 'number' ? tx.dayOfWeek : 0,
-        isClosedToBalance: Boolean(tx.isClosedToBalance),
-        isAdjustmentExpense:
-          tx.isAdjustmentExpense !== undefined ? Boolean(tx.isAdjustmentExpense) : undefined,
+        isClosedToBalance: tx.isClosedToBalance,
+        isAdjustmentExpense: tx.isAdjustmentExpense,
         balanceAmount:
           typeof tx.balanceAmount === 'number' && Number.isFinite(tx.balanceAmount)
             ? tx.balanceAmount
             : undefined,
       })
     }
+
+    const validatedTransactions: Transaction[] = needsLegacyMigration
+      ? migrateLedgerV4ToV5(validatedLegacy, { calibrateDecember2026: false })
+      : validatedLegacy.map(migrateLegacyTransaction)
 
     let validatedBudget: BudgetConfig | undefined = undefined
     if (payload.budget && typeof payload.budget === 'object') {
