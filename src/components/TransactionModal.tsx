@@ -1,9 +1,14 @@
 import { useState } from 'react'
 import { DEFAULT_CATEGORIES } from '../data/initialData'
 import type { Transaction, TransactionType } from '../types/finance'
-import { buildTransactionPayload } from '../utils/analytics'
 import { formatRupiah } from '../utils/currency'
 import { getDayOfWeekFromDate, getTodayDateString } from '../utils/date'
+import {
+  ADJUSTMENT_CATEGORY,
+  applyTransactionEdit,
+  inferKindFromCategory,
+  OPENING_BALANCE_CATEGORY,
+} from '../utils/ledger'
 import { useExitAnimation } from '../utils/motion'
 import {
   PixelCloseIcon,
@@ -16,7 +21,7 @@ import {
 } from './PixelIcons'
 
 interface TransactionModalProps {
-  onSubmit: (newTx: Transaction) => void
+  onSubmit: (newTx: Transaction, extraTransactions?: Transaction[]) => void
   onClose: () => void
   // Jika diisi -> mode edit (Ubah Transaksi); jika null/undefined -> mode tambah
   initialData?: Transaction | null
@@ -47,12 +52,17 @@ export default function TransactionModal({
   const [affectBalance, setAffectBalance] = useState<boolean>(true)
   const [error, setError] = useState<string>('')
 
-  const isEditingIncome = isEditMode && initialData?.type === 'income' && type === 'income'
+  const isOperationalTarget = inferKindFromCategory(type, category) === type
+  const canChooseBalanceEffect = Boolean(
+    isEditMode && initialData && initialData.type === type && isOperationalTarget
+  )
   const parsedPreviewAmount = Number(amount)
-  const incomeAmountDelta =
-    isEditingIncome && initialData && !isNaN(parsedPreviewAmount) && parsedPreviewAmount > 0
-      ? parsedPreviewAmount - initialData.amount
+  const amountDelta =
+    canChooseBalanceEffect && initialData && !isNaN(parsedPreviewAmount) && parsedPreviewAmount > 0
+      ? Math.round(parsedPreviewAmount) - initialData.amount
       : 0
+  const signedCashDelta = type === 'income' ? amountDelta : -amountDelta
+  const cardTargetLabel = type === 'income' ? 'Uang Masuk' : 'Pengeluaran'
 
   const filteredCategories = DEFAULT_CATEGORIES.filter((c) => c.type === type)
 
@@ -79,7 +89,7 @@ export default function TransactionModal({
       return
     }
 
-    const newTx = buildTransactionPayload(
+    const { primary, counterAdjustment } = applyTransactionEdit(
       {
         type,
         amount: parsedAmount,
@@ -90,10 +100,10 @@ export default function TransactionModal({
         dayOfWeek: getDayOfWeekFromDate(date),
       },
       initialData,
-      { affectBalance: isEditingIncome ? affectBalance : true }
+      { affectBalance: canChooseBalanceEffect ? affectBalance : true }
     )
 
-    onSubmit(newTx)
+    onSubmit(primary, counterAdjustment ? [counterAdjustment] : undefined)
   }
 
   return (
@@ -179,7 +189,7 @@ export default function TransactionModal({
               <input
                 type="number"
                 min={1}
-                step="any"
+                step={1}
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="cth: 25000"
@@ -203,6 +213,12 @@ export default function TransactionModal({
                   </option>
                 ))}
               </select>
+              {(category === OPENING_BALANCE_CATEGORY || category === ADJUSTMENT_CATEGORY) && (
+                <p className="font-sans text-label leading-normal tracking-normal text-[var(--theme-text-muted)]">
+                  Catatan kategori ini hanya memengaruhi <strong>Sisa Saldo Kas</strong> dan tidak
+                  dihitung ke kartu Uang Masuk, Pengeluaran, maupun Budget.
+                </p>
+              )}
             </label>
 
             {/* Tanggal */}
@@ -232,8 +248,8 @@ export default function TransactionModal({
               />
             </label>
 
-            {/* Opsi Khusus Edit Pemasukan: Ubah Sisa Saldo atau Hanya Nominal Uang Masuk */}
-            {isEditingIncome && (
+            {/* Opsi Khusus Mode Edit Operasional (Pemasukan/Pengeluaran): Ubah Saldo atau Catat Penyeimbang */}
+            {canChooseBalanceEffect && (
               <fieldset className="flex flex-col gap-2.5 border-t-2 border-[var(--theme-border-subtle)] pt-3">
                 <legend className="font-retro text-label font-bold tracking-normal text-[var(--theme-text)]">
                   PENGARUH KE SISA SALDO KAS
@@ -242,7 +258,7 @@ export default function TransactionModal({
                 <label className="flex cursor-pointer items-start gap-2.5">
                   <input
                     type="radio"
-                    name="income-balance-mode"
+                    name="tx-balance-mode"
                     checked={affectBalance}
                     onChange={() => setAffectBalance(true)}
                     className="mt-1 h-4 w-4 cursor-pointer accent-[var(--theme-gold)]"
@@ -252,13 +268,13 @@ export default function TransactionModal({
                       Hitung perubahan ke Sisa Saldo Kas
                     </span>
                     <p className="mt-0.5 font-sans text-label leading-normal tracking-normal text-[var(--theme-text-muted)]">
-                      {incomeAmountDelta !== 0
+                      {signedCashDelta !== 0
                         ? `Sisa Saldo Kas akan ${
-                            incomeAmountDelta > 0 ? 'bertambah' : 'berkurang'
+                            signedCashDelta > 0 ? 'bertambah' : 'berkurang'
                           } ${formatRupiah(
-                            Math.abs(incomeAmountDelta)
-                          )} dan kartu Uang Masuk ikut diperbarui.`
-                        : 'Perubahan nominal akan menyesuaikan Sisa Saldo Kas dan kartu Uang Masuk.'}
+                            Math.abs(signedCashDelta)
+                          )} dan kartu ${cardTargetLabel} ikut diperbarui.`
+                        : `Perubahan nominal akan menyesuaikan Sisa Saldo Kas dan kartu ${cardTargetLabel}.`}
                     </p>
                   </div>
                 </label>
@@ -266,18 +282,18 @@ export default function TransactionModal({
                 <label className="flex cursor-pointer items-start gap-2.5">
                   <input
                     type="radio"
-                    name="income-balance-mode"
+                    name="tx-balance-mode"
                     checked={!affectBalance}
                     onChange={() => setAffectBalance(false)}
                     className="mt-1 h-4 w-4 cursor-pointer accent-[var(--theme-gold)]"
                   />
                   <div className="min-w-0">
                     <span className="font-sans text-meta font-bold text-[var(--theme-text)]">
-                      Hanya ubah nominal (Sisa Saldo tetap)
+                      Hanya ubah nominal catatan (Sisa Saldo tetap)
                     </span>
                     <p className="mt-0.5 font-sans text-label leading-normal tracking-normal text-[var(--theme-text-muted)]">
-                      Sisa Saldo Kas tidak berubah. Perubahan nominal tetap dihitung ke kartu Uang
-                      Masuk.
+                      Sisa Saldo Kas tetap utuh melalui catatan Penyeimbang Saldo otomatis. Kartu{' '}
+                      {cardTargetLabel} tetap diperbarui.
                     </p>
                   </div>
                 </label>
