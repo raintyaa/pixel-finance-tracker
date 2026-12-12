@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react'
+import coinSpriteSheet from '../assets/Icon/Coin.png'
 import {
   type BudgetStatusLevel,
   getAllowanceUsage,
@@ -125,19 +126,8 @@ export default function BalanceCards({
           </p>
         </article>
 
-        {/* Card 2: Sisa Saldo Kas — HERO CARTRIDGE dengan 2-step pixel curve & percikan koin */}
-        <article className="pixel-hero-cartridge relative order-1 flex flex-col justify-between gap-5 overflow-hidden bg-[var(--theme-gold)] p-5 sm:p-6 lg:order-2">
-          {/* Decorative Pixel Coin Watermark */}
-          <span
-            key={`coin-${balanceKey}`}
-            className={`pointer-events-none absolute -bottom-3 -right-2 z-0 select-none opacity-15 ${
-              balanceKey > 0 ? 'motion-coin' : ''
-            }`}
-            aria-hidden="true"
-          >
-            <PixelCoinIcon className="h-20 w-20 text-black" />
-          </span>
-
+        {/* Card 2: Sisa Saldo Kas — HERO CARTRIDGE dengan 2-step pixel curve & koin berputar saat hover */}
+        <article className="pixel-hero-cartridge relative order-1 flex flex-col justify-between gap-4 overflow-hidden bg-[var(--theme-gold)] p-5 sm:p-6 lg:order-2">
           {/* Overdrive: Percikan piksel koin saat saldo bertambah */}
           {incomeBoostKey > 0 && (
             <div
@@ -185,14 +175,30 @@ export default function BalanceCards({
             )}
           </div>
 
-          <p
-            key={`balance-${balanceKey}`}
-            className={`pixel-score-shadow relative z-10 break-words font-mono text-display-lg font-bold tabular-nums text-black sm:text-display-xl ${
-              balanceKey > 0 ? 'motion-pop' : ''
-            }`}
-          >
-            {formatRupiah(shownBalance)}
-          </p>
+          <div className="relative z-10 flex items-end justify-between gap-3">
+            <p
+              key={`balance-${balanceKey}`}
+              className={`pixel-score-shadow min-w-0 flex-1 break-words font-mono text-display-lg font-bold tabular-nums text-black sm:text-display-xl ${
+                balanceKey > 0 ? 'motion-pop' : ''
+              }`}
+            >
+              {formatRupiah(shownBalance)}
+            </p>
+
+            {/* Sprite koin emas kustom 6-frame (64x64px @2x): diam di frame 1, berputar 480ms saat hover kartu */}
+            <span
+              key={`coin-${balanceKey}`}
+              className={`pointer-events-none shrink-0 select-none ${
+                balanceKey > 0 ? 'motion-coin' : ''
+              }`}
+              aria-hidden="true"
+            >
+              <span
+                className="pixel-coin-sprite"
+                style={{ backgroundImage: `url(${coinSpriteSheet})` }}
+              />
+            </span>
+          </div>
         </article>
 
         {/* Card 3: Total Pengeluaran */}
