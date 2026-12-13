@@ -60,13 +60,6 @@ export interface BuildTransactionOptions {
 }
 
 /**
- * @deprecated Gunakan `getSignedCashFlow` di `ledger.ts`. Dipertahankan sementara hingga Commit finalisasi tipe v5.
- */
-export function getTransactionBalanceAmount(tx: Transaction): number {
-  return tx.balanceAmount !== undefined ? tx.balanceAmount : tx.amount
-}
-
-/**
  * Membangun objek Transaction dari form melalui `applyTransactionEdit` di core ledger.
  */
 export function buildTransactionPayload(
@@ -87,11 +80,7 @@ export function isActiveExpense(tx: Transaction): boolean {
 /**
  * Menentukan apakah sebuah transaksi memotong batas budget bulanan (identik dengan pengeluaran aktif).
  */
-export function isBudgetExpense(
-  tx: Transaction,
-  _excludeLegacyAdjustments = true
-): boolean {
-  void _excludeLegacyAdjustments
+export function isBudgetExpense(tx: Transaction): boolean {
   return isOperationalExpense(tx)
 }
 

@@ -10,6 +10,7 @@ import {
 
 const baseTx: Transaction = {
   id: 'tx-1',
+  kind: 'expense',
   type: 'expense',
   amount: 25000,
   description: 'Kopi',
@@ -20,7 +21,6 @@ const baseTx: Transaction = {
 
 const baseBudget: BudgetConfig = {
   monthlyLimit: 1500000,
-  excludeAdjustmentsFromBudget: true,
 }
 
 describe('undo history utilities (Ctrl+Z)', () => {

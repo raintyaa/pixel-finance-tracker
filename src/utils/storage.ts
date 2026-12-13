@@ -19,7 +19,6 @@ const VALID_THEMES: readonly ThemeId[] = ['neo-gold', 'warm-paper', 'cyber-arcad
 
 export const DEFAULT_BUDGET: BudgetConfig = {
   monthlyLimit: 1500000,
-  excludeAdjustmentsFromBudget: true,
 }
 
 /** Cek ketersediaan LocalStorage (mis. private browsing / SSR) tanpa melempar error. */
@@ -153,15 +152,9 @@ export function loadBudget(): BudgetConfig {
         ? candidate.monthlyLimit
         : DEFAULT_BUDGET.monthlyLimit
 
-    const excludeAdjustmentsFromBudget =
-      typeof candidate.excludeAdjustmentsFromBudget === 'boolean'
-        ? candidate.excludeAdjustmentsFromBudget
-        : DEFAULT_BUDGET.excludeAdjustmentsFromBudget
-
     return {
       monthlyLimit,
       categoryLimits: candidate.categoryLimits,
-      excludeAdjustmentsFromBudget,
     }
   } catch (error) {
     console.warn('Gagal membaca batas budget dari LocalStorage:', error)

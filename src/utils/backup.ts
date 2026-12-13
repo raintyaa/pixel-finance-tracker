@@ -219,10 +219,6 @@ export function validateAndParseBackupJson(rawJson: string): ParseResult {
       if (typeof b.monthlyLimit === 'number' && b.monthlyLimit > 0) {
         validatedBudget = {
           monthlyLimit: b.monthlyLimit,
-          excludeAdjustmentsFromBudget:
-            b.excludeAdjustmentsFromBudget !== undefined
-              ? Boolean(b.excludeAdjustmentsFromBudget)
-              : true,
           categoryLimits: b.categoryLimits,
         }
       }

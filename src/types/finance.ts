@@ -16,22 +16,16 @@ export interface Category {
     type: TransactionType
 }
 
-// 3. Model Utama Transaksi Harian (Accounting Engine v5)
+// 3. Model Utama Transaksi Harian (Accounting Engine v5 — Clean Strict Schema)
 export interface Transaction {
     id: string
-    kind?: TransactionKind // Klasifikasi akuntansi eksplisit (diwajibkan pada finalisasi v5)
+    kind: TransactionKind // Klasifikasi akuntansi eksplisit
     type: TransactionType
     amount: number // Nominal uang bulat non-negatif dalam Rupiah (contoh: 25000)
     description: string // Keterangan transaksi (contoh: "Makan siang nasi padang")
     category: string // Nama atau ID kategori
     date: string // Format ISO "YYYY-MM-DD"
     dayOfWeek: number // 0 = Minggu, 1 = Senin, 2 = Selasa, ..., 6 = Sabtu
-    /** @deprecated Dipertahankan sementara selama migrasi bertahap v4 -> v5 */
-    isClosedToBalance?: boolean
-    /** @deprecated Dipertahankan sementara selama migrasi bertahap v4 -> v5 */
-    isAdjustmentExpense?: boolean
-    /** @deprecated Dipertahankan sementara selama migrasi bertahap v4 -> v5 */
-    balanceAmount?: number
 }
 
 // 3B. Model Transaksi Legacy (v4 & Backup v1.0) untuk Migrasi Deterministik
@@ -107,8 +101,6 @@ export interface WeeklySummary {
 export interface BudgetConfig {
     monthlyLimit: number // Batas pengeluaran bulanan dalam Rupiah (contoh: 2500000)
     categoryLimits?: Record<string, number> // Batas opsional per kategori
-    /** @deprecated Dipertahankan sementara selama migrasi bertahap v4 -> v5 */
-    excludeAdjustmentsFromBudget?: boolean
 }
 
 // 7. Model Cadangan Data Eksternal (Hari 12)

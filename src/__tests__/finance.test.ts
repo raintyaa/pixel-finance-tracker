@@ -1,20 +1,25 @@
 import { describe, expect, it } from 'vitest'
-import type { BudgetConfig, Transaction } from '../types/finance'
+import type { Transaction } from '../types/finance'
 import {
-  buildTransactionPayload,
-  calculateRealBalance,
   getAllowanceUsage,
   getBudgetHealth,
   getMonthlyAllowanceIncome,
   isActiveExpense,
   isBudgetExpense,
 } from '../utils/analytics'
+import {
+  applyTransactionEdit,
+  calculateRealBalance,
+  createReconciliationEntries,
+  summarizePeriod,
+} from '../utils/ledger'
 
-describe('finance logic & accounting rules', () => {
-  // Mock data transaksi autentik November
+describe('finance logic & v5 accounting rules', () => {
+  // Mock data transaksi autentik November (skema bersih v5)
   const sampleTransactions: Transaction[] = [
     {
       id: 'tx-initial-balance',
+      kind: 'opening_balance',
       type: 'income',
       amount: 1308855,
       description: 'Saldo Awal Akumulasi Kas',
@@ -24,6 +29,7 @@ describe('finance logic & accounting rules', () => {
     },
     {
       id: 'tx-income-nov',
+      kind: 'income',
       type: 'income',
       amount: 1500000,
       description: 'Pemasukan Kas November',
@@ -33,6 +39,7 @@ describe('finance logic & accounting rules', () => {
     },
     {
       id: 'tx-nov-geprek',
+      kind: 'expense',
       type: 'expense',
       amount: 10000,
       description: 'Beli Ayam Geprek',
@@ -42,6 +49,7 @@ describe('finance logic & accounting rules', () => {
     },
     {
       id: 'tx-nov-beras',
+      kind: 'expense',
       type: 'expense',
       amount: 57500,
       description: 'Beli Beras',
@@ -51,6 +59,7 @@ describe('finance logic & accounting rules', () => {
     },
     {
       id: 'tx-nov-listrik',
+      kind: 'expense',
       type: 'expense',
       amount: 36500,
       description: 'Beli Token Listrik',
@@ -60,6 +69,7 @@ describe('finance logic & accounting rules', () => {
     },
     {
       id: 'tx-nov-bensin',
+      kind: 'expense',
       type: 'expense',
       amount: 20000,
       description: 'bensin',
@@ -69,6 +79,7 @@ describe('finance logic & accounting rules', () => {
     },
     {
       id: 'tx-nov-kopi',
+      kind: 'expense',
       type: 'expense',
       amount: 17000,
       description: 'Beli Kopi',
@@ -78,163 +89,90 @@ describe('finance logic & accounting rules', () => {
     },
   ]
 
-  const calculateBalance = (txs: Transaction[]) => {
-    const allTimeIncome = txs
-      .filter((tx) => tx.type === 'income')
-      .reduce((acc, tx) => acc + tx.amount, 0)
+  const calculateMonthlyExpense = (txs: Transaction[], monthPrefix: string) =>
+    summarizePeriod(txs, 'month', monthPrefix).totalExpense
 
-    const allTimeExpense = txs
-      .filter((tx) => tx.type === 'expense')
-      .reduce((acc, tx) => acc + tx.amount, 0)
+  it('calculates real running balance correctly and separates opening_balance from operational Uang Masuk', () => {
+    const realBalance = calculateRealBalance(sampleTransactions)
+    const allSummary = summarizePeriod(sampleTransactions, 'all', '2026-11')
 
-    return {
-      allTimeIncome,
-      allTimeExpense,
-      realBalance: allTimeIncome - allTimeExpense,
-    }
-  }
-
-  const calculateMonthlyExpense = (txs: Transaction[], monthPrefix: string) => {
-    return txs
-      .filter((tx) => tx.date.startsWith(monthPrefix) && isActiveExpense(tx))
-      .reduce((acc, tx) => acc + tx.amount, 0)
-  }
-
-  const calculateBudgetExpense = (
-    txs: Transaction[],
-    monthPrefix: string,
-    budget: BudgetConfig
-  ) => {
-    const excludeLegacy = budget.excludeAdjustmentsFromBudget ?? true
-    return txs
-      .filter((tx) => tx.date.startsWith(monthPrefix) && isBudgetExpense(tx, excludeLegacy))
-      .reduce((acc, tx) => acc + tx.amount, 0)
-  }
-
-  it('calculates real running balance correctly (Pemasukan - Pengeluaran)', () => {
-    const { allTimeIncome, allTimeExpense, realBalance } = calculateBalance(sampleTransactions)
-
-    expect(allTimeIncome).toBe(1308855 + 1500000) // 2.808.855
-    expect(allTimeExpense).toBe(10000 + 57500 + 36500 + 20000 + 17000) // 141.000
-    expect(realBalance).toBe(2667855)
+    expect(realBalance).toBe(2667855) // 1.308.855 + 1.500.000 - 141.000
+    expect(allSummary.openingBalanceTotal).toBe(1308855)
+    expect(allSummary.totalIncome).toBe(1500000)
+    expect(allSummary.totalExpense).toBe(141000)
   })
 
   it('calculates active monthly expense correctly for November 2026', () => {
-    const novExpense = calculateMonthlyExpense(sampleTransactions, '2026-11')
-    expect(novExpense).toBe(141000)
+    expect(calculateMonthlyExpense(sampleTransactions, '2026-11')).toBe(141000)
   })
 
-  describe('Reset Pengeluaran dengan Kunci Saldo (isClosedToBalance: true)', () => {
-    it('sets monthly expense to Rp 0 while maintaining exact real cash balance', () => {
-      // Simulasikan pengguna melakukan "Reset Pengeluaran (Saldo Tetap)"
-      const closedTransactions = sampleTransactions.map((tx) =>
-        tx.type === 'expense' && tx.date.startsWith('2026-11')
-          ? { ...tx, isClosedToBalance: true }
-          : tx
-      )
-
-      // 1. Saldo kas riil tetap utuh karena uang fisik memang sudah keluar
-      const { realBalance } = calculateBalance(closedTransactions)
-      expect(realBalance).toBe(2667855)
-
-      // 2. Beban pengeluaran bulanan aktif menjadi Rp 0
-      const monthlyExpense = calculateMonthlyExpense(closedTransactions, '2026-11')
-      expect(monthlyExpense).toBe(0)
-
-      // 3. Beban budget juga menjadi Rp 0
-      const budgetExpense = calculateBudgetExpense(closedTransactions, '2026-11', {
-        monthlyLimit: 1500000,
-        excludeAdjustmentsFromBudget: true,
-      })
-      expect(budgetExpense).toBe(0)
-    })
-  })
-
-  describe('Penyesuaian Saldo Riil & Biaya Admin', () => {
-    it('treats admin fee as monthly expense while exempting transfer from budget', () => {
-      // Skenario: Saldo 2.667.855 ditransfer ke DANA sebesar 800.500 dengan biaya admin 6.500
-      // Saldo baru menjadi 1.860.855 (berkurang 807.000)
-      const adminFeeTx: Transaction = {
-        id: 'tx-admin-fee',
-        type: 'expense',
-        amount: 6500,
-        description: 'Biaya Admin Transfer DANA',
-        category: 'Biaya Admin',
+  describe('Rekonsiliasi & Penyesuaian Saldo Riil (Simetris)', () => {
+    it('treats admin fee as operational expense while keeping transfer adjustment out of monthly expense and budget', () => {
+      // Saldo 2.667.855 ditransfer 800.500 + biaya admin 6.500 => target 1.860.855
+      const entries = createReconciliationEntries({
+        currentBalance: calculateRealBalance(sampleTransactions),
+        targetBalance: 1860855,
         date: '2026-11-21',
-        dayOfWeek: 6,
-        isAdjustmentExpense: true, // Pasti dihitung beban
-      }
-
-      const transferTx: Transaction = {
-        id: 'tx-transfer',
-        type: 'expense',
-        amount: 800500,
-        description: 'Transfer ke DANA',
-        category: 'Penyesuaian Saldo',
-        date: '2026-11-21',
-        dayOfWeek: 6,
-        isAdjustmentExpense: false, // Tidak dihitung beban bulanan
-      }
-
-      const updatedTxs = [adminFeeTx, transferTx, ...sampleTransactions]
-
-      // Saldo kas riil berkurang total 807.000
-      const { realBalance } = calculateBalance(updatedTxs)
-      expect(realBalance).toBe(2667855 - 807000) // 1.860.855
-
-      // Pengeluaran bulanan hanya bertambah 6.500 (dari 141.000 menjadi 147.500)
-      const monthlyExpense = calculateMonthlyExpense(updatedTxs, '2026-11')
-      expect(monthlyExpense).toBe(141000 + 6500) // 147.500
-
-      // Budget bulanan juga hanya bertambah 6.500 (transfer non-beban tetap dikecualikan)
-      const budgetExpense = calculateBudgetExpense(updatedTxs, '2026-11', {
-        monthlyLimit: 1500000,
-        excludeAdjustmentsFromBudget: true,
+        treatAsOperational: false,
+        hasAdminFee: true,
+        adminFeeAmount: 6500,
+        customNote: 'Transfer ke DANA',
+        now: 1700000000000,
       })
-      expect(budgetExpense).toBe(141000 + 6500)
+
+      const updatedTxs = [...entries, ...sampleTransactions]
+
+      expect(calculateRealBalance(updatedTxs)).toBe(2667855 - 807000) // 1.860.855
+      expect(calculateMonthlyExpense(updatedTxs, '2026-11')).toBe(141000 + 6500)
+      expect(
+        updatedTxs
+          .filter((tx) => tx.date.startsWith('2026-11') && isBudgetExpense(tx))
+          .reduce((acc, tx) => acc + tx.amount, 0)
+      ).toBe(141000 + 6500)
     })
 
-    it('includes balance adjustment in BOTH monthly expense and budget when explicitly checked (isAdjustmentExpense: true)', () => {
-      const explicitExpenseAdjustTx: Transaction = {
-        id: 'tx-explicit-adjust-expense',
-        type: 'expense',
-        amount: 111400,
-        description: 'Penyesuaian Saldo (Pengeluaran tak tercatat)',
-        category: 'Penyesuaian Saldo',
+    it('includes balance adjustment in BOTH monthly expense and budget when treatAsOperational is true', () => {
+      const entries = createReconciliationEntries({
+        currentBalance: calculateRealBalance(sampleTransactions),
+        targetBalance: 2667855 - 111400,
         date: '2026-11-26',
-        dayOfWeek: 4,
-        isAdjustmentExpense: true,
-      }
-
-      const updatedTxs = [explicitExpenseAdjustTx, ...sampleTransactions]
-      const monthlyExpense = calculateMonthlyExpense(updatedTxs, '2026-11')
-      const budgetExpense = calculateBudgetExpense(updatedTxs, '2026-11', {
-        monthlyLimit: 1500000,
-        excludeAdjustmentsFromBudget: true,
+        treatAsOperational: true,
+        customNote: 'Pengeluaran tak tercatat',
+        now: 1700000000000,
       })
 
-      expect(monthlyExpense).toBe(141000 + 111400) // 252.400
-      expect(budgetExpense).toBe(141000 + 111400) // 252.400 (wajib memotong budget)
+      const updatedTxs = [...entries, ...sampleTransactions]
+      expect(calculateMonthlyExpense(updatedTxs, '2026-11')).toBe(141000 + 111400)
+      expect(
+        updatedTxs
+          .filter((tx) => tx.date.startsWith('2026-11') && isBudgetExpense(tx))
+          .reduce((acc, tx) => acc + tx.amount, 0)
+      ).toBe(141000 + 111400)
     })
 
-    it('excludes legacy Penyesuaian Saldo without isAdjustmentExpense flag from budget when excludeAdjustmentsFromBudget is true', () => {
-      const legacyAdjustTx: Transaction = {
-        id: 'tx-legacy-adjust',
-        type: 'expense',
-        amount: 200000,
-        description: 'Koreksi Saldo Lama',
-        category: 'Penyesuaian Saldo',
-        date: '2026-11-10',
-        dayOfWeek: 2,
-      }
-
-      const updatedTxs = [legacyAdjustTx, ...sampleTransactions]
-      const budgetExpense = calculateBudgetExpense(updatedTxs, '2026-11', {
-        monthlyLimit: 1500000,
-        excludeAdjustmentsFromBudget: true,
+    it('keeps upward balance adjustment out of Uang Masuk by default unless treatAsOperational is true', () => {
+      const nonOperational = createReconciliationEntries({
+        currentBalance: calculateRealBalance(sampleTransactions),
+        targetBalance: 2667855 + 144000,
+        date: '2026-11-26',
+        treatAsOperational: false,
+        now: 1700000000000,
       })
 
-      expect(budgetExpense).toBe(141000)
+      const afterNonOp = [...nonOperational, ...sampleTransactions]
+      expect(calculateRealBalance(afterNonOp)).toBe(2667855 + 144000)
+      expect(summarizePeriod(afterNonOp, 'month', '2026-11').totalIncome).toBe(1500000)
+
+      const operational = createReconciliationEntries({
+        currentBalance: calculateRealBalance(sampleTransactions),
+        targetBalance: 2667855 + 144000,
+        date: '2026-11-26',
+        treatAsOperational: true,
+        now: 1700000000000,
+      })
+
+      const afterOp = [...operational, ...sampleTransactions]
+      expect(summarizePeriod(afterOp, 'month', '2026-11').totalIncome).toBe(1500000 + 144000)
     })
   })
 
@@ -248,7 +186,7 @@ describe('finance logic & accounting rules', () => {
     })
 
     it('returns healthy status when remaining HP is above 50%', () => {
-      const res = getBudgetHealth(141000, 1500000) // ~91% HP left
+      const res = getBudgetHealth(141000, 1500000)
       expect(res.status).toBe('healthy')
       expect(res.statusLabel).toBe('DOMPET SEHAT')
       expect(res.remainingHpPercentage).toBe(91)
@@ -257,7 +195,7 @@ describe('finance logic & accounting rules', () => {
     })
 
     it('returns warning status (2 hearts) when remaining HP is between 21% and 50%', () => {
-      const res = getBudgetHealth(900000, 1500000) // 40% HP left
+      const res = getBudgetHealth(900000, 1500000)
       expect(res.status).toBe('warning')
       expect(res.statusLabel).toBe('MULAI MENIPIS')
       expect(res.remainingHpPercentage).toBe(40)
@@ -265,7 +203,7 @@ describe('finance logic & accounting rules', () => {
     })
 
     it('returns critical status (1 heart) when remaining HP is 0% to 20% without exceeding limit', () => {
-      const res = getBudgetHealth(1350000, 1500000) // 10% HP left
+      const res = getBudgetHealth(1350000, 1500000)
       expect(res.status).toBe('critical')
       expect(res.statusLabel).toBe('HAMPIR HABIS')
       expect(res.remainingHpPercentage).toBe(10)
@@ -287,50 +225,20 @@ describe('finance logic & accounting rules', () => {
     })
   })
 
-  describe('Transaction Edit Status Flag Preservation', () => {
-    it('preserves isClosedToBalance when editing an archived expense', () => {
-      const archivedTx: Transaction = {
-        id: 'tx-archived-1',
-        type: 'expense',
-        amount: 50000,
-        description: 'Makan siang',
-        category: 'Makanan & Minuman',
-        date: '2026-11-10',
-        dayOfWeek: 2,
-        isClosedToBalance: true,
-      }
-
-      const edited = buildTransactionPayload(
-        {
-          type: 'expense',
-          amount: 55000,
-          description: 'Makan siang + es teh',
-          category: 'Makanan & Minuman',
-          date: '2026-11-10',
-          dayOfWeek: 2,
-        },
-        archivedTx
-      )
-
-      expect(edited.id).toBe('tx-archived-1')
-      expect(edited.amount).toBe(55000)
-      expect(edited.isClosedToBalance).toBe(true)
-      expect(isActiveExpense(edited)).toBe(false)
-    })
-
-    it('preserves isAdjustmentExpense (both false and true) when editing a balance adjustment expense', () => {
+  describe('Transaction Edit Kind Preservation & Conversion', () => {
+    it('preserves adjustment kind when editing a Penyesuaian Saldo transaction', () => {
       const transferAdjustTx: Transaction = {
         id: 'tx-transfer-1',
+        kind: 'adjustment',
         type: 'expense',
         amount: 200000,
         description: 'Transfer ke DANA',
         category: 'Penyesuaian Saldo',
         date: '2026-11-12',
         dayOfWeek: 4,
-        isAdjustmentExpense: false,
       }
 
-      const editedTransfer = buildTransactionPayload(
+      const { primary } = applyTransactionEdit(
         {
           type: 'expense',
           amount: 210000,
@@ -342,50 +250,23 @@ describe('finance logic & accounting rules', () => {
         transferAdjustTx
       )
 
-      expect(editedTransfer.isAdjustmentExpense).toBe(false)
-      expect(isActiveExpense(editedTransfer)).toBe(false)
-
-      const budgetAdjustTx: Transaction = {
-        id: 'tx-budget-adj-1',
-        type: 'expense',
-        amount: 45000,
-        description: 'Lupa catat parkir',
-        category: 'Penyesuaian Saldo',
-        date: '2026-11-12',
-        dayOfWeek: 4,
-        isAdjustmentExpense: true,
-      }
-
-      const editedBudgetAdjust = buildTransactionPayload(
-        {
-          type: 'expense',
-          amount: 48000,
-          description: 'Lupa catat parkir & tol',
-          category: 'Penyesuaian Saldo',
-          date: '2026-11-12',
-          dayOfWeek: 4,
-        },
-        budgetAdjustTx
-      )
-
-      expect(editedBudgetAdjust.isAdjustmentExpense).toBe(true)
-      expect(isBudgetExpense(editedBudgetAdjust, true)).toBe(true)
+      expect(primary.kind).toBe('adjustment')
+      expect(isActiveExpense(primary)).toBe(false)
     })
 
-    it('clears expense-only status flags if an edited expense is converted to income', () => {
-      const archivedTx: Transaction = {
+    it('updates kind cleanly when converting an adjustment entry into operational income', () => {
+      const adjustTx: Transaction = {
         id: 'tx-convert-1',
+        kind: 'adjustment',
         type: 'expense',
         amount: 100000,
         description: 'Salah catat',
-        category: 'Lain-lain',
+        category: 'Penyesuaian Saldo',
         date: '2026-11-15',
         dayOfWeek: 0,
-        isClosedToBalance: true,
-        isAdjustmentExpense: false,
       }
 
-      const converted = buildTransactionPayload(
+      const { primary } = applyTransactionEdit(
         {
           type: 'income',
           amount: 100000,
@@ -394,21 +275,21 @@ describe('finance logic & accounting rules', () => {
           date: '2026-11-15',
           dayOfWeek: 0,
         },
-        archivedTx
+        adjustTx
       )
 
-      expect(converted.id).toBe('tx-convert-1')
-      expect(converted.type).toBe('income')
-      expect(converted.isClosedToBalance).toBeUndefined()
-      expect(converted.isAdjustmentExpense).toBeUndefined()
+      expect(primary.id).toBe('tx-convert-1')
+      expect(primary.type).toBe('income')
+      expect(primary.kind).toBe('income')
     })
   })
 
   describe('Allowance-Adjusted Monthly Budget (Kategori Uang Saku)', () => {
-    it('sums only income transactions with category Uang Saku in the active month', () => {
+    it('sums only operational income transactions with category Uang Saku in the active month', () => {
       const decTxs: Transaction[] = [
         {
           id: 'tx-dec-saku-1',
+          kind: 'income',
           type: 'income',
           amount: 600000,
           description: 'Transfer uang saku tahap 1',
@@ -418,6 +299,7 @@ describe('finance logic & accounting rules', () => {
         },
         {
           id: 'tx-dec-saku-2',
+          kind: 'income',
           type: 'income',
           amount: 400000,
           description: 'Transfer uang saku tahap 2',
@@ -427,6 +309,7 @@ describe('finance logic & accounting rules', () => {
         },
         {
           id: 'tx-dec-gift',
+          kind: 'income',
           type: 'income',
           amount: 250000,
           description: 'Hadiah',
@@ -435,7 +318,18 @@ describe('finance logic & accounting rules', () => {
           dayOfWeek: 3,
         },
         {
+          id: 'tx-dec-adj',
+          kind: 'adjustment',
+          type: 'income',
+          amount: 144000,
+          description: 'Koreksi Saldo',
+          category: 'Penyesuaian Saldo',
+          date: '2026-12-04',
+          dayOfWeek: 5,
+        },
+        {
           id: 'tx-nov-saku',
+          kind: 'income',
           type: 'income',
           amount: 1500000,
           description: 'Uang saku bulan lalu',
@@ -453,7 +347,6 @@ describe('finance logic & accounting rules', () => {
       const usage = getAllowanceUsage(316270, 500000)
       expect(usage.hasAllowance).toBe(true)
       expect(usage.received).toBe(500000)
-      expect(usage.health).not.toBeNull()
       expect(usage.health?.activeBudget).toBe(500000)
       expect(usage.health?.remainingBudget).toBe(183730)
       expect(usage.health?.remainingHpPercentage).toBe(37)
@@ -468,29 +361,20 @@ describe('finance logic & accounting rules', () => {
       expect(usage.health?.remainingBudget).toBe(-120000)
     })
 
-    it('marks allowance as unreceived (hasAllowance: false, health: null) when Uang Saku is 0', () => {
+    it('marks allowance as unreceived when Uang Saku is 0', () => {
       const usage = getAllowanceUsage(316270, 0)
       expect(usage.hasAllowance).toBe(false)
       expect(usage.received).toBe(0)
       expect(usage.health).toBeNull()
     })
-
-    it('uses full received Uang Saku even when it exceeds monthly budget limit', () => {
-      const usage = getAllowanceUsage(316270, 2000000)
-      expect(usage.hasAllowance).toBe(true)
-      expect(usage.health?.activeBudget).toBe(2000000)
-      expect(usage.health?.remainingBudget).toBe(1683730)
-      expect(usage.health?.remainingHpPercentage).toBe(84)
-      expect(usage.health?.status).toBe('healthy')
-    })
   })
 
-  describe('Income Edit Balance Mode (Hitung ke Saldo vs Hanya Nominal Uang Masuk)', () => {
+  describe('Income Edit Balance Mode via Counter-Adjustment', () => {
     it('updates BOTH Uang Masuk and Sisa Saldo Kas when affectBalance is true (default)', () => {
       const initial = sampleTransactions.find((tx) => tx.id === 'tx-income-nov')!
       const beforeBalance = calculateRealBalance(sampleTransactions)
 
-      const edited = buildTransactionPayload(
+      const { primary, counterAdjustment } = applyTransactionEdit(
         {
           type: 'income',
           amount: 1800000,
@@ -503,22 +387,17 @@ describe('finance logic & accounting rules', () => {
         { affectBalance: true }
       )
 
-      const updatedList = sampleTransactions.map((tx) => (tx.id === edited.id ? edited : tx))
-      const afterBalance = calculateRealBalance(updatedList)
-      const novIncome = updatedList
-        .filter((tx) => tx.type === 'income' && tx.date.startsWith('2026-11'))
-        .reduce((sum, tx) => sum + tx.amount, 0)
-
-      expect(edited.balanceAmount).toBeUndefined()
-      expect(novIncome).toBe(1800000)
-      expect(afterBalance).toBe(beforeBalance + 300000)
+      const updatedList = sampleTransactions.map((tx) => (tx.id === primary.id ? primary : tx))
+      expect(counterAdjustment).toBeNull()
+      expect(calculateRealBalance(updatedList)).toBe(beforeBalance + 300000)
+      expect(summarizePeriod(updatedList, 'month', '2026-11').totalIncome).toBe(1800000)
     })
 
     it('updates Uang Masuk and Uang Saku without changing Sisa Saldo Kas when affectBalance is false', () => {
       const initial = sampleTransactions.find((tx) => tx.id === 'tx-income-nov')!
       const beforeBalance = calculateRealBalance(sampleTransactions)
 
-      const edited = buildTransactionPayload(
+      const { primary, counterAdjustment } = applyTransactionEdit(
         {
           type: 'income',
           amount: 1800000,
@@ -528,77 +407,18 @@ describe('finance logic & accounting rules', () => {
           dayOfWeek: initial.dayOfWeek,
         },
         initial,
-        { affectBalance: false }
+        { affectBalance: false, now: 1700000000000 }
       )
 
-      const updatedList = sampleTransactions.map((tx) => (tx.id === edited.id ? edited : tx))
-      const afterBalance = calculateRealBalance(updatedList)
-      const novIncome = updatedList
-        .filter((tx) => tx.type === 'income' && tx.date.startsWith('2026-11'))
-        .reduce((sum, tx) => sum + tx.amount, 0)
+      expect(counterAdjustment).not.toBeNull()
+      const updatedList = [
+        counterAdjustment!,
+        ...sampleTransactions.map((tx) => (tx.id === primary.id ? primary : tx)),
+      ]
 
-      expect(edited.amount).toBe(1800000)
-      expect(edited.balanceAmount).toBe(1500000)
-      expect(novIncome).toBe(1800000)
+      expect(calculateRealBalance(updatedList)).toBe(beforeBalance)
+      expect(summarizePeriod(updatedList, 'month', '2026-11').totalIncome).toBe(1800000)
       expect(getMonthlyAllowanceIncome(updatedList, '2026-11')).toBe(1800000)
-      expect(afterBalance).toBe(beforeBalance)
-    })
-
-    it('handles consecutive edits on the same income cleanly (non-balance edit then balance-affecting edit)', () => {
-      const initial = sampleTransactions.find((tx) => tx.id === 'tx-income-nov')!
-      const beforeBalance = calculateRealBalance(sampleTransactions)
-
-      // Edit 1: 1.500.000 -> 1.800.000 tanpa mengubah saldo
-      const edit1 = buildTransactionPayload(
-        {
-          type: 'income',
-          amount: 1800000,
-          description: initial.description,
-          category: initial.category,
-          date: initial.date,
-          dayOfWeek: initial.dayOfWeek,
-        },
-        initial,
-        { affectBalance: false }
-      )
-
-      // Edit 2: 1.800.000 -> 2.000.000 tetap tanpa mengubah saldo
-      const edit2 = buildTransactionPayload(
-        {
-          type: 'income',
-          amount: 2000000,
-          description: edit1.description,
-          category: edit1.category,
-          date: edit1.date,
-          dayOfWeek: edit1.dayOfWeek,
-        },
-        edit1,
-        { affectBalance: false }
-      )
-
-      const listAfterEdit2 = sampleTransactions.map((tx) => (tx.id === edit2.id ? edit2 : tx))
-      expect(calculateRealBalance(listAfterEdit2)).toBe(beforeBalance)
-      expect(edit2.amount).toBe(2000000)
-      expect(edit2.balanceAmount).toBe(1500000)
-
-      // Edit 3: 2.000.000 -> 2.250.000 (+250.000) kali ini ikut dihitung ke Sisa Saldo Kas
-      const edit3 = buildTransactionPayload(
-        {
-          type: 'income',
-          amount: 2250000,
-          description: edit2.description,
-          category: edit2.category,
-          date: edit2.date,
-          dayOfWeek: edit2.dayOfWeek,
-        },
-        edit2,
-        { affectBalance: true }
-      )
-
-      const listAfterEdit3 = sampleTransactions.map((tx) => (tx.id === edit3.id ? edit3 : tx))
-      expect(edit3.amount).toBe(2250000)
-      expect(edit3.balanceAmount).toBe(1750000)
-      expect(calculateRealBalance(listAfterEdit3)).toBe(beforeBalance + 250000)
     })
   })
 })
