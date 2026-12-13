@@ -4,7 +4,6 @@ import { formatRupiah } from '../utils/currency'
 import { useExitAnimation } from '../utils/motion'
 import {
   PixelCloseIcon,
-  PixelLockIcon,
   PixelResetIcon,
   PixelTrashIcon,
   PixelWarnIcon,
@@ -14,7 +13,8 @@ interface ResetExpenseModalProps {
   monthName: string
   expenses: Transaction[]
   totalExpense: number
-  onResetExpenseKeepBalance: () => void
+  /** @deprecated Dihapus pada v5 — dipertahankan opsional hingga pembersihan App.tsx */
+  onResetExpenseKeepBalance?: () => void
   onDeleteSingleExpense: (id: string) => void
   onResetAllMonthExpenses: () => void
   onClose: () => void
@@ -24,20 +24,12 @@ export default function ResetExpenseModal({
   monthName,
   expenses,
   totalExpense,
-  onResetExpenseKeepBalance,
   onDeleteSingleExpense,
   onResetAllMonthExpenses,
   onClose,
 }: ResetExpenseModalProps) {
   const { closing, requestClose } = useExitAnimation(onClose)
-  const [confirmKeepBalance, setConfirmKeepBalance] = useState(false)
   const [confirmDeleteAll, setConfirmDeleteAll] = useState(false)
-
-  const handleExecuteKeepBalance = () => {
-    onResetExpenseKeepBalance()
-    setConfirmKeepBalance(false)
-    requestClose()
-  }
 
   const handleExecuteDeleteAll = () => {
     onResetAllMonthExpenses()
@@ -106,63 +98,17 @@ export default function ResetExpenseModal({
             </div>
           </div>
 
-          {/* Opsi 1 (Fitur Utama): Reset Pengeluaran ke Rp 0 & Kunci Saldo (Poin 2) */}
+          {/* Informasi Akuntansi Periode Bulanan (menggantikan anti-pattern isClosedToBalance) */}
           <div className="border-b-2 border-[var(--theme-border-subtle)] pb-3.5 text-[var(--theme-text)]">
-            {!confirmKeepBalance ? (
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 text-[var(--theme-income)]">
-                    <PixelLockIcon className="h-4 w-4 shrink-0" />
-                    <h3 className="font-retro text-label font-bold tracking-normal">
-                      RESET KE RP 0 (SALDO TETAP)
-                    </h3>
-                  </div>
-                  <p className="mt-1 font-sans text-meta leading-normal text-[var(--theme-text-muted)]">
-                    Pengeluaran bulan ini direset ke <strong>Rp 0</strong>. Saldo kas riilmu{' '}
-                    <strong>tetap utuh dan tidak bertambah</strong>.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={expenses.length === 0}
-                  onClick={() => {
-                    setConfirmKeepBalance(true)
-                    setConfirmDeleteAll(false)
-                  }}
-                  className="pixel-button flex shrink-0 cursor-pointer items-center gap-1.5 bg-[var(--theme-gold)] px-3 py-2 font-retro text-label font-bold tracking-normal text-black hover:bg-[var(--theme-gold-hover)] disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <PixelLockIcon className="h-3.5 w-3.5" />
-                  <span>RESET (SALDO TETAP)</span>
-                </button>
-              </div>
-            ) : (
-              <div className="flex flex-col gap-2.5">
-                <p className="flex items-start gap-2 font-sans text-meta font-bold leading-normal text-[var(--theme-income)]">
-                  <PixelLockIcon className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span>
-                    Konfirmasi: Seluruh pengeluaran bulan ini ({formatRupiah(totalExpense)}) akan
-                    dibukukan/diarsipkan. Angka pengeluaran menjadi Rp 0, sementara sisa saldo kas
-                    tidak akan berubah. Lanjutkan?
-                  </span>
-                </p>
-                <div className="flex gap-3">
-                  <button
-                    type="button"
-                    onClick={handleExecuteKeepBalance}
-                    className="pixel-button cursor-pointer bg-[var(--theme-income)] px-3 py-1.5 font-retro text-label font-bold tracking-normal text-white hover:opacity-90"
-                  >
-                    YA, RESET KE 0 (SALDO TETAP)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmKeepBalance(false)}
-                    className="pixel-button cursor-pointer bg-[var(--theme-card-subtle)] px-3 py-1.5 font-retro text-label font-bold tracking-normal text-[var(--theme-text)] hover:bg-[var(--theme-card)]"
-                  >
-                    BATAL
-                  </button>
-                </div>
-              </div>
-            )}
+            <h3 className="font-retro text-label font-bold tracking-normal text-[var(--theme-income)]">
+              PERIODE BULANAN OTOMATIS
+            </h3>
+            <p className="mt-1 font-sans text-meta leading-normal text-[var(--theme-text-muted)]">
+              Pengeluaran bulanan otomatis dimulai dari <strong>Rp 0</strong> setiap pergantian bulan.
+              Untuk memperbaiki kesalahan catat atau pengeluaran yang sebenarnya transfer kas, hapus
+              item spesifik di bawah atau ubah kategorinya menjadi{' '}
+              <strong>Penyesuaian Saldo</strong>.
+            </p>
           </div>
 
           {/* Opsi 2: Hapus Seluruh Transaksi Pengeluaran (Kembalikan Saldo) */}
@@ -181,10 +127,7 @@ export default function ResetExpenseModal({
                 <button
                   type="button"
                   disabled={expenses.length === 0}
-                  onClick={() => {
-                    setConfirmDeleteAll(true)
-                    setConfirmKeepBalance(false)
-                  }}
+                  onClick={() => setConfirmDeleteAll(true)}
                   className="pixel-button flex shrink-0 cursor-pointer items-center gap-1.5 bg-[var(--theme-card)] px-3 py-1.5 font-retro text-label font-bold tracking-normal text-[var(--theme-expense-text)] hover:bg-[var(--theme-expense-badge)] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <PixelTrashIcon className="h-3.5 w-3.5" />
