@@ -1,9 +1,15 @@
 import { useMemo, useState } from 'react'
 import { DEFAULT_CATEGORIES } from '../data/initialData'
 import type { Transaction, TransactionType } from '../types/finance'
-import { filterTransactions, getCategoryIcon, isActiveExpense } from '../utils/analytics'
+import { filterTransactions, getCategoryIcon } from '../utils/analytics'
 import { formatRupiah } from '../utils/currency'
 import { formatDateIndo, getDayName } from '../utils/date'
+import {
+  isBalanceAdjustment,
+  isOpeningBalance,
+  isOperationalExpense,
+  isOperationalIncome,
+} from '../utils/ledger'
 import {
   PixelCoinIcon,
   PixelEditIcon,
@@ -51,15 +57,12 @@ export default function HistoryView({
   )
 
   const filteredIncome = useMemo(
-    () =>
-      filtered
-        .filter((tx) => tx.type === 'income')
-        .reduce((sum, tx) => sum + tx.amount, 0),
+    () => filtered.filter(isOperationalIncome).reduce((sum, tx) => sum + tx.amount, 0),
     [filtered]
   )
 
   const filteredExpense = useMemo(
-    () => filtered.filter(isActiveExpense).reduce((sum, tx) => sum + tx.amount, 0),
+    () => filtered.filter(isOperationalExpense).reduce((sum, tx) => sum + tx.amount, 0),
     [filtered]
   )
 
@@ -194,7 +197,7 @@ export default function HistoryView({
               onChange={(e) => setIncludeArchived(e.target.checked)}
               className="h-4 w-4 cursor-pointer accent-[var(--theme-gold)]"
             />
-            <span>Tampilkan transaksi dibukukan &amp; transfer kas</span>
+            <span>Tampilkan saldo awal &amp; koreksi kas</span>
           </label>
         </div>
 
@@ -271,15 +274,14 @@ export default function HistoryView({
           <div className="divide-y divide-[var(--theme-border-subtle)]">
             {filtered.map((tx) => {
               const isIncome = tx.type === 'income'
-              const isClosed = Boolean(tx.isClosedToBalance)
-              const isNonExpenseAdjust = tx.isAdjustmentExpense === false
+              const isOpening = isOpeningBalance(tx)
+              const isAdjustment = isBalanceAdjustment(tx)
+              const isNonOperational = isOpening || isAdjustment
 
               return (
                 <div
                   key={tx.id}
-                  className={`flex flex-col gap-2 px-4 py-3.5 transition-colors hover:bg-[var(--theme-card-subtle)] sm:flex-row sm:items-center sm:justify-between sm:px-5 ${
-                    isClosed ? 'opacity-65' : ''
-                  }`}
+                  className="flex flex-col gap-2 px-4 py-3.5 transition-colors hover:bg-[var(--theme-card-subtle)] sm:flex-row sm:items-center sm:justify-between sm:px-5"
                 >
                   {/* Kiri: Tanggal, Keterangan, Kategori & Status */}
                   <div className="min-w-0 flex-1">
@@ -290,14 +292,14 @@ export default function HistoryView({
                       <span className="bg-[var(--theme-card-subtle)] px-2 py-0.5 font-sans text-label tracking-normal text-[var(--theme-text)]">
                         {getCategoryIcon(tx.category)} {tx.category}
                       </span>
-                      {isClosed && (
+                      {isOpening && (
                         <span className="pixel-badge bg-[var(--theme-card-subtle)] px-1.5 py-0.5 font-retro text-label font-bold leading-none tracking-normal text-[var(--theme-text-muted)]">
-                          DIBUKUKAN
+                          SALDO AWAL
                         </span>
                       )}
-                      {isNonExpenseAdjust && (
+                      {isAdjustment && (
                         <span className="pixel-badge bg-[var(--theme-gold-badge)] px-1.5 py-0.5 font-retro text-label font-bold leading-none tracking-normal text-[var(--theme-gold-text)]">
-                          TRANSFER/SALDO
+                          KOREKSI KAS
                         </span>
                       )}
                     </div>
@@ -311,12 +313,10 @@ export default function HistoryView({
                   <div className="flex items-center justify-between gap-3 sm:justify-end">
                     <span
                       className={`font-mono text-body font-bold tabular-nums sm:text-data ${
-                        isIncome
-                          ? 'text-[var(--theme-income)]'
-                          : isClosed
-                          ? 'text-[var(--theme-text-muted)] line-through'
-                          : isNonExpenseAdjust
+                        isNonOperational
                           ? 'text-[var(--theme-text-muted)]'
+                          : isIncome
+                          ? 'text-[var(--theme-income)]'
                           : 'text-[var(--theme-expense-text)]'
                       }`}
                     >

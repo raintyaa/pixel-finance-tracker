@@ -287,14 +287,6 @@ export default function BalanceCards({
               <span className="font-mono text-meta font-bold tracking-normal tabular-nums text-[var(--theme-text)] sm:text-body">
                 {formatRupiah(effectiveExpense)} / {formatRupiah(health.activeBudget)}
               </span>
-              {budgetExpense !== undefined && budgetExpense !== totalExpense && (
-                <span
-                  className="pixel-badge bg-[var(--theme-income-badge)] px-2 py-0.5 font-retro text-label tracking-normal text-[var(--theme-income)]"
-                  title="Pengeluaran penyesuaian/koreksi saldo dikecualikan dari batas anggaran"
-                >
-                  Koreksi Dikecualikan
-                </span>
-              )}
             </div>
             <span className="font-mono text-label tracking-normal tabular-nums text-[var(--theme-text-muted)] sm:text-meta">
               {isOverBudget ? (

@@ -21,9 +21,9 @@ import type { BudgetConfig, Transaction } from './types/finance'
 import {
   calculateRealBalance,
   getMonthlyAllowanceIncome,
-  isActiveExpense,
-  isBudgetExpense,
-} from './utils/analytics'
+  isOperationalExpense,
+  summarizePeriod,
+} from './utils/ledger'
 import { formatRupiah } from './utils/currency'
 import {
   formatDateIndo,
@@ -237,18 +237,27 @@ export default function App() {
     })
   }
 
-  // 3C. Handler Ubah Transaksi (Hari 9) — pertahankan id, ganti data lama
-  const handleUpdateTransaction = (updatedTx: Transaction) => {
+  // 3C. Handler Ubah Transaksi (Hari 9) — pertahankan id, ganti data lama + sisipkan penyeimbang bila ada
+  const handleUpdateTransaction = (
+    updatedTx: Transaction,
+    extraTransactions?: Transaction[]
+  ) => {
     pushUndoState('Ubah transaksi')
-    setTransactions((prev) =>
-      prev.map((tx) => (tx.id === updatedTx.id ? updatedTx : tx))
-    )
+    setTransactions((prev) => {
+      const updated = prev.map((tx) => (tx.id === updatedTx.id ? updatedTx : tx))
+      return extraTransactions && extraTransactions.length > 0
+        ? [...extraTransactions, ...updated]
+        : updated
+    })
     setHighlight({ id: updatedTx.id, tick: Date.now() })
     setEditingTransaction(null)
     setToast({
       id: Date.now(),
       variant: 'success',
-      message: 'Transaksi diperbarui',
+      message:
+        extraTransactions && extraTransactions.length > 0
+          ? 'Transaksi diperbarui & penyeimbang saldo dicatat'
+          : 'Transaksi diperbarui',
     })
   }
 
@@ -292,17 +301,6 @@ export default function App() {
   }
 
   // 3G. Handler Kelola & Reset Pengeluaran Bulan Ini
-  const handleResetExpenseKeepBalance = () => {
-    pushUndoState('Reset pengeluaran (saldo tetap)')
-    setTransactions((prev) =>
-      prev.map((tx) =>
-        tx.type === 'expense' && tx.date.startsWith(monthPrefix)
-          ? { ...tx, isClosedToBalance: true }
-          : tx
-      )
-    )
-  }
-
   const handleDeleteSingleExpense = (id: string) => {
     pushUndoState('Hapus pengeluaran')
     setTransactions((prev) => prev.filter((tx) => tx.id !== id))
@@ -311,7 +309,7 @@ export default function App() {
   const handleResetAllMonthExpenses = () => {
     pushUndoState('Hapus semua pengeluaran bulan ini')
     setTransactions((prev) =>
-      prev.filter((tx) => !(tx.type === 'expense' && tx.date.startsWith(monthPrefix)))
+      prev.filter((tx) => !(isOperationalExpense(tx) && tx.date.startsWith(monthPrefix)))
     )
   }
 
@@ -332,7 +330,7 @@ export default function App() {
     pushUndoState('Reset pabrik ke data awal')
     resetTransactionsToDefault()
     setTransactions(loadTransactions())
-    const defaultBudget = { monthlyLimit: 1500000, excludeAdjustmentsFromBudget: true }
+    const defaultBudget: BudgetConfig = { monthlyLimit: 1500000 }
     setBudget(defaultBudget)
     saveBudget(defaultBudget)
   }
@@ -340,33 +338,21 @@ export default function App() {
   // 4A. Sisa Saldo Riil Keseluruhan (Total Kas Nyata, Tidak Berubah Saat Navigasi Bulan)
   const realBalance = useMemo(() => calculateRealBalance(transactions), [transactions])
 
-  // 4B. Filter Uang Masuk & Pengeluaran Sesuai Scope (Bulan Ini vs Semua Waktu)
-  const scopedTransactions =
-    viewScope === 'month'
-      ? transactions.filter((tx) => tx.date.startsWith(monthPrefix))
-      : transactions
-
-  const totalIncome = scopedTransactions
-    .filter((tx) => tx.type === 'income')
-    .reduce((acc, tx) => acc + tx.amount, 0)
-
-  const totalExpense = scopedTransactions
-    .filter(isActiveExpense)
-    .reduce((acc, tx) => acc + tx.amount, 0)
-
-  // Seluruh daftar pengeluaran aktif bulan aktif untuk modal kelola & reset pengeluaran
-  const monthlyExpenses = useMemo(
-    () => transactions.filter((tx) => tx.date.startsWith(monthPrefix) && isActiveExpense(tx)),
-    [transactions, monthPrefix]
+  // 4B. Ringkasan Uang Masuk, Pengeluaran & Budget Sesuai Scope (Satu Sumber Kebenaran Ledger v5)
+  const periodSummary = useMemo(
+    () => summarizePeriod(transactions, viewScope, monthPrefix),
+    [transactions, viewScope, monthPrefix]
   )
 
-  // Pengeluaran yang dibebankan ke batas budget (menghormati opsi eksplisit isAdjustmentExpense === true)
-  const budgetExpense = useMemo(() => {
-    const excludeLegacy = budget.excludeAdjustmentsFromBudget ?? true
-    return scopedTransactions
-      .filter((tx) => isBudgetExpense(tx, excludeLegacy))
-      .reduce((acc, tx) => acc + tx.amount, 0)
-  }, [scopedTransactions, budget.excludeAdjustmentsFromBudget])
+  const totalIncome = periodSummary.totalIncome
+  const totalExpense = periodSummary.totalExpense
+  const budgetExpense = periodSummary.totalExpense
+
+  // Seluruh daftar pengeluaran operasional bulan aktif untuk modal kelola pengeluaran
+  const monthlyExpenses = useMemo(
+    () => transactions.filter((tx) => tx.date.startsWith(monthPrefix) && isOperationalExpense(tx)),
+    [transactions, monthPrefix]
+  )
 
   // Total pemasukan kategori 'Uang Saku' pada bulan aktif untuk penyesuaian batas budget parsial
   const monthlyAllowanceIncome = useMemo(
@@ -591,7 +577,6 @@ export default function App() {
           monthName={`${MONTH_NAMES[selectedMonth - 1]} ${selectedYear}`}
           expenses={monthlyExpenses}
           totalExpense={totalExpense}
-          onResetExpenseKeepBalance={handleResetExpenseKeepBalance}
           onDeleteSingleExpense={handleDeleteSingleExpense}
           onResetAllMonthExpenses={handleResetAllMonthExpenses}
           onClose={() => setIsResetExpenseModalOpen(false)}

@@ -1,7 +1,12 @@
 import type { Transaction } from '../types/finance'
-import { isActiveExpense } from '../utils/analytics'
 import { formatRupiah } from '../utils/currency'
 import { DAYS_OF_WEEK, MONTH_NAMES, getTodayDateString, type WeekInfo } from '../utils/date'
+import {
+  isBalanceAdjustment,
+  isOpeningBalance,
+  summarizeDay,
+  summarizeWeek,
+} from '../utils/ledger'
 import {
   PixelEditIcon,
   PixelFlameIcon,
@@ -45,14 +50,7 @@ export default function WeeklyTable({
     ].slice(0, 3)}`
 
     const dayTransactions = transactions.filter((tx) => tx.date === dateIso)
-
-    const dayIncome = dayTransactions
-      .filter((t) => t.type === 'income')
-      .reduce((sum, t) => sum + t.amount, 0)
-
-    const dayExpense = dayTransactions
-      .filter(isActiveExpense)
-      .reduce((sum, t) => sum + t.amount, 0)
+    const { dayIncome, dayExpense } = summarizeDay(dayTransactions)
 
     return {
       dayName,
@@ -65,12 +63,14 @@ export default function WeeklyTable({
     }
   })
 
-  const totalWeeklyExpense = daysData.reduce((acc, d) => acc + d.dayExpense, 0)
-  const totalWeeklyIncome = daysData.reduce((acc, d) => acc + d.dayIncome, 0)
-  const netWeeklyFlow = totalWeeklyIncome - totalWeeklyExpense
-  const avgDailyExpense = Math.round(totalWeeklyExpense / 7)
-  const maxDailyExpense = daysData.reduce((max, d) => Math.max(max, d.dayExpense), 0)
-  const weeklyTransactionCount = daysData.reduce((acc, d) => acc + d.transactions.length, 0)
+  const {
+    totalIncome: totalWeeklyIncome,
+    totalExpense: totalWeeklyExpense,
+    netCashFlow: netWeeklyFlow,
+    avgDailyExpense,
+    maxDailyExpense,
+    transactionCount: weeklyTransactionCount,
+  } = summarizeWeek(daysData)
 
   return (
     <section className="pixel-curve flex min-w-0 flex-col overflow-hidden bg-[var(--theme-card)]">
@@ -203,69 +203,73 @@ export default function WeeklyTable({
                 {/* Daftar Transaksi di Hari Tersebut */}
                 {hasTransactions ? (
                   <div className="flex flex-1 flex-col gap-1">
-                    {day.transactions.map((tx) => (
-                      <div
-                        key={tx.id === highlightId ? `${tx.id}-${highlightTick ?? 0}` : tx.id}
-                        className={`group/tx flex flex-col gap-1 border-b border-[var(--theme-border-subtle)] py-1.5 last:border-b-0 ${
-                          tx.id === highlightId ? 'motion-stamp' : ''
-                        }`}
-                      >
-                        {/* Baris Judul + Tombol Aksi Mini (Ubah / Hapus — tampil penuh di mobile, reveal saat hover di desktop) */}
-                        <div className="flex items-start justify-between gap-1.5">
-                          <span className="min-w-0 flex-1 break-words font-sans text-meta font-bold leading-snug text-[var(--theme-text)]">
-                            {tx.description || 'Tanpa keterangan'}
-                          </span>
-                          <div className="flex shrink-0 items-center gap-1.5 pt-0.5 transition-opacity md:opacity-0 md:group-hover/tx:opacity-100 md:group-focus-within/tx:opacity-100">
-                            <button
-                              type="button"
-                              onClick={() => onEditTransaction(tx)}
-                              title="Ubah transaksi"
-                              aria-label={`Ubah transaksi: ${tx.description || tx.category}`}
-                              className="pixel-badge cursor-pointer bg-[var(--theme-card)] p-1 leading-none text-[var(--theme-text)] transition-colors hover:bg-[var(--theme-gold)] hover:text-black"
-                            >
-                              <PixelEditIcon className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onDeleteTransaction(tx)}
-                              title="Hapus transaksi"
-                              aria-label={`Hapus transaksi: ${tx.description || tx.category}`}
-                              className="pixel-badge cursor-pointer bg-[var(--theme-card)] p-1 leading-none text-[var(--theme-text)] transition-colors hover:bg-[var(--theme-expense)] hover:text-white"
-                            >
-                              <PixelTrashIcon className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="break-words font-sans text-label leading-normal tracking-normal text-[var(--theme-text-muted)]">
-                            {tx.category}
-                          </span>
-                          {tx.isClosedToBalance && (
-                            <span className="pixel-badge bg-[var(--theme-card-subtle)] px-1.5 py-0.5 font-retro text-label font-bold leading-none text-[var(--theme-text-muted)]">
-                              DIBUKUKAN
-                            </span>
-                          )}
-                          {tx.isAdjustmentExpense === false && (
-                            <span className="pixel-badge bg-[var(--theme-gold-badge)] px-1.5 py-0.5 font-retro text-label font-bold leading-none text-[var(--theme-gold-text)]">
-                              TRANSFER/SALDO
-                            </span>
-                          )}
-                        </div>
-                        <span
-                          className={`mt-0.5 break-words font-mono text-meta font-bold tabular-nums ${
-                            tx.type === 'income'
-                              ? 'text-[var(--theme-income)]'
-                              : tx.isClosedToBalance
-                              ? 'text-[var(--theme-text-muted)] line-through'
-                              : tx.isAdjustmentExpense === false
-                              ? 'text-[var(--theme-text-muted)]'
-                              : 'text-[var(--theme-expense-text)]'
+                    {day.transactions.map((tx) => {
+                      const isOpening = isOpeningBalance(tx)
+                      const isAdjustment = isBalanceAdjustment(tx)
+                      const isNonOperational = isOpening || isAdjustment
+
+                      return (
+                        <div
+                          key={tx.id === highlightId ? `${tx.id}-${highlightTick ?? 0}` : tx.id}
+                          className={`group/tx flex flex-col gap-1 border-b border-[var(--theme-border-subtle)] py-1.5 last:border-b-0 ${
+                            tx.id === highlightId ? 'motion-stamp' : ''
                           }`}
                         >
-                          {tx.type === 'income' ? '+' : '-'} {formatRupiah(tx.amount)}
-                        </span>
-                      </div>
-                    ))}
+                          {/* Baris Judul + Tombol Aksi Mini (Ubah / Hapus — tampil penuh di mobile, reveal saat hover di desktop) */}
+                          <div className="flex items-start justify-between gap-1.5">
+                            <span className="min-w-0 flex-1 break-words font-sans text-meta font-bold leading-snug text-[var(--theme-text)]">
+                              {tx.description || 'Tanpa keterangan'}
+                            </span>
+                            <div className="flex shrink-0 items-center gap-1.5 pt-0.5 transition-opacity md:opacity-0 md:group-hover/tx:opacity-100 md:group-focus-within/tx:opacity-100">
+                              <button
+                                type="button"
+                                onClick={() => onEditTransaction(tx)}
+                                title="Ubah transaksi"
+                                aria-label={`Ubah transaksi: ${tx.description || tx.category}`}
+                                className="pixel-badge cursor-pointer bg-[var(--theme-card)] p-1 leading-none text-[var(--theme-text)] transition-colors hover:bg-[var(--theme-gold)] hover:text-black"
+                              >
+                                <PixelEditIcon className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onDeleteTransaction(tx)}
+                                title="Hapus transaksi"
+                                aria-label={`Hapus transaksi: ${tx.description || tx.category}`}
+                                className="pixel-badge cursor-pointer bg-[var(--theme-card)] p-1 leading-none text-[var(--theme-text)] transition-colors hover:bg-[var(--theme-expense)] hover:text-white"
+                              >
+                                <PixelTrashIcon className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="break-words font-sans text-label leading-normal tracking-normal text-[var(--theme-text-muted)]">
+                              {tx.category}
+                            </span>
+                            {isOpening && (
+                              <span className="pixel-badge bg-[var(--theme-card-subtle)] px-1.5 py-0.5 font-retro text-label font-bold leading-none text-[var(--theme-text-muted)]">
+                                SALDO AWAL
+                              </span>
+                            )}
+                            {isAdjustment && (
+                              <span className="pixel-badge bg-[var(--theme-gold-badge)] px-1.5 py-0.5 font-retro text-label font-bold leading-none text-[var(--theme-gold-text)]">
+                                KOREKSI KAS
+                              </span>
+                            )}
+                          </div>
+                          <span
+                            className={`mt-0.5 break-words font-mono text-meta font-bold tabular-nums ${
+                              isNonOperational
+                                ? 'text-[var(--theme-text-muted)]'
+                                : tx.type === 'income'
+                                ? 'text-[var(--theme-income)]'
+                                : 'text-[var(--theme-expense-text)]'
+                            }`}
+                          >
+                            {tx.type === 'income' ? '+' : '-'} {formatRupiah(tx.amount)}
+                          </span>
+                        </div>
+                      )
+                    })}
                   </div>
                 ) : (
                   <div className="hidden min-h-[84px] flex-1 items-center justify-center py-3 md:flex">

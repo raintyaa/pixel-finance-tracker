@@ -13,8 +13,6 @@ interface ResetExpenseModalProps {
   monthName: string
   expenses: Transaction[]
   totalExpense: number
-  /** @deprecated Dihapus pada v5 — dipertahankan opsional hingga pembersihan App.tsx */
-  onResetExpenseKeepBalance?: () => void
   onDeleteSingleExpense: (id: string) => void
   onResetAllMonthExpenses: () => void
   onClose: () => void

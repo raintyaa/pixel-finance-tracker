@@ -1,12 +1,13 @@
 import { useMemo } from 'react'
 import type { Transaction } from '../types/finance'
-import {
-  getCategoryBreakdown,
-  getDayOfWeekBreakdown,
-  isActiveExpense,
-} from '../utils/analytics'
+import { getCategoryBreakdown, getDayOfWeekBreakdown } from '../utils/analytics'
 import { formatRupiah } from '../utils/currency'
 import { MONTH_NAMES } from '../utils/date'
+import {
+  getPeriodTransactions,
+  isOperationalExpense,
+  summarizePeriod,
+} from '../utils/ledger'
 import type { ViewScope } from './PeriodNavigator'
 import {
   PixelArrowIcon,
@@ -44,34 +45,23 @@ export default function AnalyticsView({
       : 'Semua Riwayat'
 
   const scopedTransactions = useMemo(
-    () =>
-      viewScope === 'month'
-        ? transactions.filter((tx) => tx.date.startsWith(monthPrefix))
-        : transactions,
+    () => getPeriodTransactions(transactions, viewScope, monthPrefix),
     [transactions, viewScope, monthPrefix]
   )
 
-  const totalIncome = useMemo(
-    () =>
-      scopedTransactions
-        .filter((tx) => tx.type === 'income')
-        .reduce((sum, tx) => sum + tx.amount, 0),
-    [scopedTransactions]
+  const {
+    totalExpense,
+    netCashFlow: netFlow,
+    savingsRate,
+  } = useMemo(
+    () => summarizePeriod(transactions, viewScope, monthPrefix),
+    [transactions, viewScope, monthPrefix]
   )
 
   const activeExpenses = useMemo(
-    () => scopedTransactions.filter(isActiveExpense),
+    () => scopedTransactions.filter(isOperationalExpense),
     [scopedTransactions]
   )
-
-  const totalExpense = useMemo(
-    () => activeExpenses.reduce((sum, tx) => sum + tx.amount, 0),
-    [activeExpenses]
-  )
-
-  const netFlow = totalIncome - totalExpense
-  const savingsRate =
-    totalIncome > 0 ? Math.round(((totalIncome - totalExpense) / totalIncome) * 100) : null
 
   const uniqueExpenseDays = useMemo(() => {
     const dates = new Set(activeExpenses.map((tx) => tx.date))
