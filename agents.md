@@ -126,4 +126,23 @@ Finance Tracker/
 
 ---
 
+## 🧮 7. Arsitektur Mesin Akuntansi v5 (Single-Source-of-Truth Ledger)
+
+Sejak perombakan akuntansi v5 (`src/utils/ledger.ts` & `src/utils/ledgerMigration.ts`), seluruh perhitungan saldo, anggaran, dan analitik mengacu pada satu kebenaran tunggal tanpa *flag* bayangan (`isClosedToBalance`, `isAdjustmentExpense`, `balanceAmount`):
+
+- **Klasifikasi Eksplisit (`TransactionKind` di `src/types/finance.ts`)**:
+  - `income`: Pemasukan operasional murni (dihitung ke kartu **Uang Masuk**, rasio simpan, dan bar **Penggunaan Uang Saku**).
+  - `expense`: Pengeluaran operasional murni (dihitung ke kartu **Pengeluaran**, **Budget HP Bar**, dan **Analisis**).
+  - `opening_balance`: Saldo awal kas (hanya memengaruhi **Sisa Saldo Kas**).
+  - `adjustment`: Koreksi kas / transfer / penyeimbang edit non-saldo (hanya memengaruhi **Sisa Saldo Kas**).
+- **Persamaan Kas Tunggal**:
+  - `getSignedCashFlow(tx) = tx.type === 'income' ? +tx.amount : -tx.amount` (setiap `amount` adalah bilangan bulat Rupiah non-negatif).
+  - `Sisa Saldo Kas = Σ getSignedCashFlow(tx)` di seluruh riwayat, dapat diverifikasi lewat `verifyLedgerIntegrity(transactions)`.
+- **Operasi Keuangan Terpusat (`src/utils/ledger.ts`)**:
+  - `summarizePeriod`, `summarizeDay`, `summarizeWeek`, `createReconciliationEntries` (simetris untuk selisih kas naik maupun turun), dan `applyTransactionEdit` (menghasilkan `counterAdjustment` berjenis `adjustment` yang transparan jika pengguna memilih *"Sisa Saldo tetap"* saat mengubah nominal).
+- **Persistensi & Migrasi Otomatis (`src/utils/storage.ts`, `src/utils/ledgerMigration.ts`, `src/utils/backup.ts`)**:
+  - Penyimpanan utama memakai `pixel_ledger_transactions_v5` (dan cadangan v2.0 untuk ekspor/impor JSON) dengan auto-migrasi idempoten satu kali dari `pixel_ledger_transactions_v4` (arsip `v4` tetap dipertahankan sebagai baca-saja) tanpa kehilangan histori.
+
+---
+
 *Setiap perubahan mendasar pada arsitektur atau aturan kerja proyek ini wajib dicatatkan kembali ke dalam dokumen `agents.md`.*
