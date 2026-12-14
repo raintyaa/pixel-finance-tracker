@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import AdjustBalanceModal from './components/AdjustBalanceModal'
 import AnalyticsView from './components/AnalyticsView'
 import BalanceCards from './components/BalanceCards'
@@ -32,6 +32,13 @@ import {
   getWeeksInMonth,
   MONTH_NAMES,
 } from './utils/date'
+import {
+  createUndoSnapshot,
+  isGlobalUndoShortcut,
+  popUndoSnapshot,
+  pushUndoSnapshot,
+  type UndoSnapshot,
+} from './utils/history'
 import { runViewTransition } from './utils/motion'
 import {
   loadBudget,
@@ -76,7 +83,53 @@ export default function App() {
     return () => window.clearTimeout(timer)
   }, [toast])
 
+  // Transaksi yang baru disentuh (untuk animasi gerak) & tumpukan riwayat Undo (Ctrl+Z / Cmd+Z)
+  const [highlight, setHighlight] = useState<{ id: string; tick: number } | null>(null)
+  const undoStackRef = useRef<UndoSnapshot[]>([])
+
+  const pushUndoState = useCallback(
+    (label: string) => {
+      const snapshot = createUndoSnapshot(label, { transactions, budget, theme })
+      undoStackRef.current = pushUndoSnapshot(undoStackRef.current, snapshot)
+    },
+    [transactions, budget, theme]
+  )
+
+  const handleUndo = useCallback(() => {
+    const { snapshot, remaining } = popUndoSnapshot(undoStackRef.current)
+    if (!snapshot) return
+
+    undoStackRef.current = remaining
+    setTransactions(snapshot.transactions)
+    setBudget(snapshot.budget)
+    saveBudget(snapshot.budget)
+    setTheme(snapshot.theme)
+    saveTheme(snapshot.theme)
+    setHighlight(null)
+    setToast({
+      id: Date.now(),
+      variant: 'success',
+      message: `Dibatalkan: ${snapshot.label}`,
+    })
+  }, [])
+
+  // Listener shortcut global Ctrl+Z / Cmd+Z (tidak mengganggu undo teks di input/textarea)
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!isGlobalUndoShortcut(event)) return
+      if (undoStackRef.current.length === 0) return
+
+      event.preventDefault()
+      handleUndo()
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [handleUndo])
+
   const handleChangeTheme = (nextTheme: ThemeId) => {
+    if (nextTheme === theme) return
+    pushUndoState('Ganti tema warna')
     setTheme(nextTheme)
     saveTheme(nextTheme)
   }
@@ -102,9 +155,8 @@ export default function App() {
   })
   const [viewScope, setViewScope] = useState<ViewScope>('month') // 'month' atau 'all'
 
-  // Arah navigasi bulan & transaksi yang baru disentuh (untuk animasi gerak)
+  // Arah navigasi bulan (untuk animasi gerak)
   const [monthDirection, setMonthDirection] = useState<'prev' | 'next' | null>(null)
-  const [highlight, setHighlight] = useState<{ id: string; tick: number } | null>(null)
 
   // 2. Hitung Daftar Pekan untuk Bulan yang Aktif
   const weeks = useMemo(
@@ -163,6 +215,7 @@ export default function App() {
 
   // 3B. Handler Tambah Transaksi Baru (Hari 7: Form & Modal Input Cepat)
   const handleAddTransaction = (newTx: Transaction) => {
+    pushUndoState('Tambah transaksi')
     setTransactions((prev) => [newTx, ...prev])
     setHighlight({ id: newTx.id, tick: Date.now() })
     setIsModalOpen(false)
@@ -185,6 +238,7 @@ export default function App() {
 
   // 3C. Handler Ubah Transaksi (Hari 9) — pertahankan id, ganti data lama
   const handleUpdateTransaction = (updatedTx: Transaction) => {
+    pushUndoState('Ubah transaksi')
     setTransactions((prev) =>
       prev.map((tx) => (tx.id === updatedTx.id ? updatedTx : tx))
     )
@@ -201,6 +255,7 @@ export default function App() {
   const handleConfirmDelete = () => {
     if (!deletingTransaction) return
     const removed = deletingTransaction
+    pushUndoState('Hapus transaksi')
     setTransactions((prev) => prev.filter((tx) => tx.id !== removed.id))
     setDeletingTransaction(null)
     setToast({
@@ -208,15 +263,13 @@ export default function App() {
       variant: 'delete',
       message: 'Transaksi dihapus',
       actionLabel: 'URUNGKAN',
-      onAction: () => {
-        setTransactions((prev) => [removed, ...prev])
-        setToast(null)
-      },
+      onAction: handleUndo,
     })
   }
 
   // 3E. Handler Atur / Rekonsiliasi Saldo Riil
   const handleAdjustBalance = (newTxs: Transaction[]) => {
+    pushUndoState('Atur saldo riil')
     setTransactions((prev) => [...newTxs, ...prev])
     if (newTxs.length > 0) {
       setHighlight({ id: newTxs[0].id, tick: Date.now() })
@@ -228,6 +281,7 @@ export default function App() {
 
   // 3F. Handler Simpan Batas Budget Bulanan (Hari 11)
   const handleSaveBudget = (newLimit: number) => {
+    pushUndoState('Ubah batas budget')
     const updated: BudgetConfig = {
       ...budget,
       monthlyLimit: newLimit,
@@ -238,6 +292,7 @@ export default function App() {
 
   // 3G. Handler Kelola & Reset Pengeluaran Bulan Ini
   const handleResetExpenseKeepBalance = () => {
+    pushUndoState('Reset pengeluaran (saldo tetap)')
     setTransactions((prev) =>
       prev.map((tx) =>
         tx.type === 'expense' && tx.date.startsWith(monthPrefix)
@@ -248,10 +303,12 @@ export default function App() {
   }
 
   const handleDeleteSingleExpense = (id: string) => {
+    pushUndoState('Hapus pengeluaran')
     setTransactions((prev) => prev.filter((tx) => tx.id !== id))
   }
 
   const handleResetAllMonthExpenses = () => {
+    pushUndoState('Hapus semua pengeluaran bulan ini')
     setTransactions((prev) =>
       prev.filter((tx) => !(tx.type === 'expense' && tx.date.startsWith(monthPrefix)))
     )
@@ -262,6 +319,7 @@ export default function App() {
     restoredTransactions: Transaction[],
     restoredBudget?: BudgetConfig
   ) => {
+    pushUndoState('Pulihkan data cadangan')
     setTransactions(restoredTransactions)
     if (restoredBudget) {
       setBudget(restoredBudget)
@@ -270,6 +328,7 @@ export default function App() {
   }
 
   const handleResetToDefault = () => {
+    pushUndoState('Reset pabrik ke data awal')
     resetTransactionsToDefault()
     setTransactions(loadTransactions())
     const defaultBudget = { monthlyLimit: 1500000, excludeAdjustmentsFromBudget: true }
