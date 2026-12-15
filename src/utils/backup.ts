@@ -169,6 +169,10 @@ export function validateAndParseBackupJson(rawJson: string): ParseResult {
         isClosedToBalance: Boolean(tx.isClosedToBalance),
         isAdjustmentExpense:
           tx.isAdjustmentExpense !== undefined ? Boolean(tx.isAdjustmentExpense) : undefined,
+        balanceAmount:
+          typeof tx.balanceAmount === 'number' && Number.isFinite(tx.balanceAmount)
+            ? tx.balanceAmount
+            : undefined,
       })
     }
 

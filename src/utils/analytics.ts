@@ -34,18 +34,57 @@ export interface TransactionDraft {
   dayOfWeek: number
 }
 
+export interface BuildTransactionOptions {
+  fallbackId?: string
+  /**
+   * Khusus mode edit transaksi pemasukan:
+   * - true (bawaan): selisih perubahan nominal ikut diterapkan ke Sisa Saldo Kas.
+   * - false: hanya mengubah nominal catatan & Uang Masuk tanpa mengubah Sisa Saldo Kas.
+   */
+  affectBalance?: boolean
+}
+
+/**
+ * Mengembalikan nominal kontribusi transaksi terhadap Sisa Saldo Kas riil.
+ * Untuk transaksi normal, nilainya sama dengan `tx.amount`.
+ */
+export function getTransactionBalanceAmount(tx: Transaction): number {
+  return tx.balanceAmount !== undefined ? tx.balanceAmount : tx.amount
+}
+
+/**
+ * Menghitung Sisa Saldo Kas riil keseluruhan dari seluruh riwayat transaksi,
+ * menghormati `balanceAmount` jika ada pemasukan yang diubah tanpa memengaruhi saldo.
+ */
+export function calculateRealBalance(transactions: Transaction[]): number {
+  const allTimeIncome = transactions
+    .filter((tx) => tx.type === 'income')
+    .reduce((acc, tx) => acc + getTransactionBalanceAmount(tx), 0)
+
+  const allTimeExpense = transactions
+    .filter((tx) => tx.type === 'expense')
+    .reduce((acc, tx) => acc + getTransactionBalanceAmount(tx), 0)
+
+  return allTimeIncome - allTimeExpense
+}
+
 /**
  * Membangun objek Transaction dari form (mode tambah atau edit).
- * Pada mode edit, status khusus pengeluaran (`isClosedToBalance` dan `isAdjustmentExpense`)
- * dipertahankan selama tipe tetap 'expense', dan dibersihkan jika diubah menjadi 'income'.
+ * - Pada mode edit pengeluaran: mempertahankan `isClosedToBalance` dan `isAdjustmentExpense`.
+ * - Pada mode edit pemasukan: jika `affectBalance === false`, `balanceAmount` dikunci pada
+ *   kontribusi saldo sebelumnya sehingga Sisa Saldo Kas tidak berubah, sementara `amount`
+ *   tetap diperbarui untuk kartu Uang Masuk.
  */
 export function buildTransactionPayload(
   draft: TransactionDraft,
   initialData?: Transaction | null,
-  fallbackId?: string
+  options?: BuildTransactionOptions
 ): Transaction {
   const base: Transaction = {
-    id: initialData?.id ?? fallbackId ?? `tx-${Date.now()}-${Math.floor(Math.random() * 100000)}`,
+    id:
+      initialData?.id ??
+      options?.fallbackId ??
+      `tx-${Date.now()}-${Math.floor(Math.random() * 100000)}`,
     type: draft.type,
     amount: draft.amount,
     description: draft.description,
@@ -60,6 +99,18 @@ export function buildTransactionPayload(
     }
     if (initialData.isAdjustmentExpense !== undefined) {
       base.isAdjustmentExpense = initialData.isAdjustmentExpense
+    }
+  }
+
+  if (initialData && initialData.type === 'income' && draft.type === 'income') {
+    const prevBalanceAmount = getTransactionBalanceAmount(initialData)
+    const affectBalance = options?.affectBalance ?? true
+    const nextBalanceAmount = affectBalance
+      ? prevBalanceAmount + (draft.amount - initialData.amount)
+      : prevBalanceAmount
+
+    if (nextBalanceAmount !== draft.amount) {
+      base.balanceAmount = nextBalanceAmount
     }
   }
 

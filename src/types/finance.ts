@@ -20,6 +20,7 @@ export interface Transaction {
     dayOfWeek: number // 0 = Minggu, 1 = Senin, 2 = Selasa, ..., 6 = Sabtu
     isClosedToBalance?: boolean // Ditutup buku / di-reset dari pengeluaran bulanan tanpa mengubah saldo kas riil
     isAdjustmentExpense?: boolean // Apakah penyesuaian saldo dihitung sebagai beban pengeluaran bulanan
+    balanceAmount?: number // Kontribusi nominal ke Sisa Saldo Kas jika berbeda dari amount (mis. edit pemasukan tanpa mengubah saldo)
 }
 
 // 4. Model Navigasi Periode Mingguan (Bulan & Minggu ke-N)

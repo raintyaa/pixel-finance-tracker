@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { DEFAULT_CATEGORIES } from '../data/initialData'
 import type { Transaction, TransactionType } from '../types/finance'
 import { buildTransactionPayload } from '../utils/analytics'
+import { formatRupiah } from '../utils/currency'
 import { getDayOfWeekFromDate, getTodayDateString } from '../utils/date'
 import { useExitAnimation } from '../utils/motion'
 import {
@@ -43,7 +44,15 @@ export default function TransactionModal({
     initialData?.date ?? defaultDate ?? getTodayDateString()
   )
   const [description, setDescription] = useState<string>(initialData?.description ?? '')
+  const [affectBalance, setAffectBalance] = useState<boolean>(true)
   const [error, setError] = useState<string>('')
+
+  const isEditingIncome = isEditMode && initialData?.type === 'income' && type === 'income'
+  const parsedPreviewAmount = Number(amount)
+  const incomeAmountDelta =
+    isEditingIncome && initialData && !isNaN(parsedPreviewAmount) && parsedPreviewAmount > 0
+      ? parsedPreviewAmount - initialData.amount
+      : 0
 
   const filteredCategories = DEFAULT_CATEGORIES.filter((c) => c.type === type)
 
@@ -80,7 +89,8 @@ export default function TransactionModal({
         // dayOfWeek selalu dihitung ulang dari tanggal terbaru
         dayOfWeek: getDayOfWeekFromDate(date),
       },
-      initialData
+      initialData,
+      { affectBalance: isEditingIncome ? affectBalance : true }
     )
 
     onSubmit(newTx)
@@ -221,6 +231,58 @@ export default function TransactionModal({
                 className="pixel-input bg-[var(--theme-card)] px-3 py-2 font-sans text-body text-[var(--theme-text)] placeholder:text-[var(--theme-text-muted)]"
               />
             </label>
+
+            {/* Opsi Khusus Edit Pemasukan: Ubah Sisa Saldo atau Hanya Nominal Uang Masuk */}
+            {isEditingIncome && (
+              <fieldset className="flex flex-col gap-2.5 border-t-2 border-[var(--theme-border-subtle)] pt-3">
+                <legend className="font-retro text-label font-bold tracking-normal text-[var(--theme-text)]">
+                  PENGARUH KE SISA SALDO KAS
+                </legend>
+
+                <label className="flex cursor-pointer items-start gap-2.5">
+                  <input
+                    type="radio"
+                    name="income-balance-mode"
+                    checked={affectBalance}
+                    onChange={() => setAffectBalance(true)}
+                    className="mt-1 h-4 w-4 cursor-pointer accent-[var(--theme-gold)]"
+                  />
+                  <div className="min-w-0">
+                    <span className="font-sans text-meta font-bold text-[var(--theme-text)]">
+                      Hitung perubahan ke Sisa Saldo Kas
+                    </span>
+                    <p className="mt-0.5 font-sans text-label leading-normal tracking-normal text-[var(--theme-text-muted)]">
+                      {incomeAmountDelta !== 0
+                        ? `Sisa Saldo Kas akan ${
+                            incomeAmountDelta > 0 ? 'bertambah' : 'berkurang'
+                          } ${formatRupiah(
+                            Math.abs(incomeAmountDelta)
+                          )} dan kartu Uang Masuk ikut diperbarui.`
+                        : 'Perubahan nominal akan menyesuaikan Sisa Saldo Kas dan kartu Uang Masuk.'}
+                    </p>
+                  </div>
+                </label>
+
+                <label className="flex cursor-pointer items-start gap-2.5">
+                  <input
+                    type="radio"
+                    name="income-balance-mode"
+                    checked={!affectBalance}
+                    onChange={() => setAffectBalance(false)}
+                    className="mt-1 h-4 w-4 cursor-pointer accent-[var(--theme-gold)]"
+                  />
+                  <div className="min-w-0">
+                    <span className="font-sans text-meta font-bold text-[var(--theme-text)]">
+                      Hanya ubah nominal (Sisa Saldo tetap)
+                    </span>
+                    <p className="mt-0.5 font-sans text-label leading-normal tracking-normal text-[var(--theme-text-muted)]">
+                      Sisa Saldo Kas tidak berubah. Perubahan nominal tetap dihitung ke kartu Uang
+                      Masuk.
+                    </p>
+                  </div>
+                </label>
+              </fieldset>
+            )}
 
             {error && (
               <p className="flex items-center gap-2 border-y-2 border-[var(--theme-expense)] bg-[var(--theme-expense-badge)] px-3 py-2 font-sans text-meta leading-normal text-[var(--theme-expense-text)]">

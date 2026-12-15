@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { BudgetConfig, Transaction } from '../types/finance'
 import {
   buildTransactionPayload,
+  calculateRealBalance,
   getAllowanceUsage,
   getBudgetHealth,
   getMonthlyAllowanceIncome,
@@ -481,6 +482,123 @@ describe('finance logic & accounting rules', () => {
       expect(usage.health?.remainingBudget).toBe(1683730)
       expect(usage.health?.remainingHpPercentage).toBe(84)
       expect(usage.health?.status).toBe('healthy')
+    })
+  })
+
+  describe('Income Edit Balance Mode (Hitung ke Saldo vs Hanya Nominal Uang Masuk)', () => {
+    it('updates BOTH Uang Masuk and Sisa Saldo Kas when affectBalance is true (default)', () => {
+      const initial = sampleTransactions.find((tx) => tx.id === 'tx-income-nov')!
+      const beforeBalance = calculateRealBalance(sampleTransactions)
+
+      const edited = buildTransactionPayload(
+        {
+          type: 'income',
+          amount: 1800000,
+          description: initial.description,
+          category: initial.category,
+          date: initial.date,
+          dayOfWeek: initial.dayOfWeek,
+        },
+        initial,
+        { affectBalance: true }
+      )
+
+      const updatedList = sampleTransactions.map((tx) => (tx.id === edited.id ? edited : tx))
+      const afterBalance = calculateRealBalance(updatedList)
+      const novIncome = updatedList
+        .filter((tx) => tx.type === 'income' && tx.date.startsWith('2026-11'))
+        .reduce((sum, tx) => sum + tx.amount, 0)
+
+      expect(edited.balanceAmount).toBeUndefined()
+      expect(novIncome).toBe(1800000)
+      expect(afterBalance).toBe(beforeBalance + 300000)
+    })
+
+    it('updates Uang Masuk and Uang Saku without changing Sisa Saldo Kas when affectBalance is false', () => {
+      const initial = sampleTransactions.find((tx) => tx.id === 'tx-income-nov')!
+      const beforeBalance = calculateRealBalance(sampleTransactions)
+
+      const edited = buildTransactionPayload(
+        {
+          type: 'income',
+          amount: 1800000,
+          description: 'Uang Saku direvisi',
+          category: 'Uang Saku',
+          date: initial.date,
+          dayOfWeek: initial.dayOfWeek,
+        },
+        initial,
+        { affectBalance: false }
+      )
+
+      const updatedList = sampleTransactions.map((tx) => (tx.id === edited.id ? edited : tx))
+      const afterBalance = calculateRealBalance(updatedList)
+      const novIncome = updatedList
+        .filter((tx) => tx.type === 'income' && tx.date.startsWith('2026-11'))
+        .reduce((sum, tx) => sum + tx.amount, 0)
+
+      expect(edited.amount).toBe(1800000)
+      expect(edited.balanceAmount).toBe(1500000)
+      expect(novIncome).toBe(1800000)
+      expect(getMonthlyAllowanceIncome(updatedList, '2026-11')).toBe(1800000)
+      expect(afterBalance).toBe(beforeBalance)
+    })
+
+    it('handles consecutive edits on the same income cleanly (non-balance edit then balance-affecting edit)', () => {
+      const initial = sampleTransactions.find((tx) => tx.id === 'tx-income-nov')!
+      const beforeBalance = calculateRealBalance(sampleTransactions)
+
+      // Edit 1: 1.500.000 -> 1.800.000 tanpa mengubah saldo
+      const edit1 = buildTransactionPayload(
+        {
+          type: 'income',
+          amount: 1800000,
+          description: initial.description,
+          category: initial.category,
+          date: initial.date,
+          dayOfWeek: initial.dayOfWeek,
+        },
+        initial,
+        { affectBalance: false }
+      )
+
+      // Edit 2: 1.800.000 -> 2.000.000 tetap tanpa mengubah saldo
+      const edit2 = buildTransactionPayload(
+        {
+          type: 'income',
+          amount: 2000000,
+          description: edit1.description,
+          category: edit1.category,
+          date: edit1.date,
+          dayOfWeek: edit1.dayOfWeek,
+        },
+        edit1,
+        { affectBalance: false }
+      )
+
+      const listAfterEdit2 = sampleTransactions.map((tx) => (tx.id === edit2.id ? edit2 : tx))
+      expect(calculateRealBalance(listAfterEdit2)).toBe(beforeBalance)
+      expect(edit2.amount).toBe(2000000)
+      expect(edit2.balanceAmount).toBe(1500000)
+
+      // Edit 3: 2.000.000 -> 2.250.000 (+250.000) kali ini ikut dihitung ke Sisa Saldo Kas
+      const edit3 = buildTransactionPayload(
+        {
+          type: 'income',
+          amount: 2250000,
+          description: edit2.description,
+          category: edit2.category,
+          date: edit2.date,
+          dayOfWeek: edit2.dayOfWeek,
+        },
+        edit2,
+        { affectBalance: true }
+      )
+
+      const listAfterEdit3 = sampleTransactions.map((tx) => (tx.id === edit3.id ? edit3 : tx))
+      expect(edit3.amount).toBe(2250000)
+      expect(edit3.balanceAmount).toBe(1750000)
+      expect(calculateRealBalance(listAfterEdit3)).toBe(beforeBalance + 250000)
     })
   })
 })

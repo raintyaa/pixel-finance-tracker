@@ -19,6 +19,7 @@ import TransactionModal from './components/TransactionModal'
 import WeeklyTable from './components/WeeklyTable'
 import type { BudgetConfig, Transaction } from './types/finance'
 import {
+  calculateRealBalance,
   getMonthlyAllowanceIncome,
   isActiveExpense,
   isBudgetExpense,
@@ -337,15 +338,7 @@ export default function App() {
   }
 
   // 4A. Sisa Saldo Riil Keseluruhan (Total Kas Nyata, Tidak Berubah Saat Navigasi Bulan)
-  const allTimeIncome = transactions
-    .filter((tx) => tx.type === 'income')
-    .reduce((acc, tx) => acc + tx.amount, 0)
-
-  const allTimeExpense = transactions
-    .filter((tx) => tx.type === 'expense')
-    .reduce((acc, tx) => acc + tx.amount, 0)
-
-  const realBalance = allTimeIncome - allTimeExpense
+  const realBalance = useMemo(() => calculateRealBalance(transactions), [transactions])
 
   // 4B. Filter Uang Masuk & Pengeluaran Sesuai Scope (Bulan Ini vs Semua Waktu)
   const scopedTransactions =
