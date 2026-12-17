@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { BudgetConfig, Transaction } from '../types/finance'
 import {
   createUndoSnapshot,
+  isGlobalRedoShortcut,
   isGlobalUndoShortcut,
   popUndoSnapshot,
   pushUndoSnapshot,
@@ -122,6 +123,105 @@ describe('undo history utilities (Ctrl+Z)', () => {
     expect(
       isGlobalUndoShortcut({
         key: 'z',
+        ctrlKey: true,
+        metaKey: false,
+        shiftKey: false,
+        altKey: false,
+        target: { tagName: 'DIV', isContentEditable: true } as unknown as EventTarget,
+      })
+    ).toBe(false)
+  })
+
+  it('recognizes Ctrl+Y, Cmd+Y, Ctrl+Shift+Z, and Cmd+Shift+Z globally while ignoring Alt and editable fields', () => {
+    expect(
+      isGlobalRedoShortcut({
+        key: 'y',
+        ctrlKey: true,
+        metaKey: false,
+        shiftKey: false,
+        altKey: false,
+        target: null,
+      })
+    ).toBe(true)
+
+    expect(
+      isGlobalRedoShortcut({
+        key: 'Y',
+        ctrlKey: false,
+        metaKey: true,
+        shiftKey: false,
+        altKey: false,
+        target: { tagName: 'BODY' } as unknown as EventTarget,
+      })
+    ).toBe(true)
+
+    expect(
+      isGlobalRedoShortcut({
+        key: 'z',
+        ctrlKey: true,
+        metaKey: false,
+        shiftKey: true,
+        altKey: false,
+      })
+    ).toBe(true)
+
+    expect(
+      isGlobalRedoShortcut({
+        key: 'Z',
+        ctrlKey: false,
+        metaKey: true,
+        shiftKey: true,
+        altKey: false,
+      })
+    ).toBe(true)
+
+    // Alt or Ctrl+Shift+Y or plain Y should not trigger Redo
+    expect(
+      isGlobalRedoShortcut({
+        key: 'y',
+        ctrlKey: true,
+        metaKey: false,
+        shiftKey: false,
+        altKey: true,
+      })
+    ).toBe(false)
+
+    expect(
+      isGlobalRedoShortcut({
+        key: 'y',
+        ctrlKey: true,
+        metaKey: false,
+        shiftKey: true,
+        altKey: false,
+      })
+    ).toBe(false)
+
+    expect(
+      isGlobalRedoShortcut({
+        key: 'y',
+        ctrlKey: false,
+        metaKey: false,
+        shiftKey: false,
+        altKey: false,
+      })
+    ).toBe(false)
+
+    for (const tagName of ['INPUT', 'TEXTAREA', 'SELECT']) {
+      expect(
+        isGlobalRedoShortcut({
+          key: 'y',
+          ctrlKey: true,
+          metaKey: false,
+          shiftKey: false,
+          altKey: false,
+          target: { tagName } as unknown as EventTarget,
+        })
+      ).toBe(false)
+    }
+
+    expect(
+      isGlobalRedoShortcut({
+        key: 'y',
         ctrlKey: true,
         metaKey: false,
         shiftKey: false,

@@ -67,18 +67,37 @@ export function popUndoSnapshot(stack: UndoSnapshot[]): {
   }
 }
 
-/**
- * Mengecek apakah event keyboard merupakan shortcut Undo global (Ctrl+Z / Cmd+Z)
- * tanpa Shift/Alt, dan tidak sedang mengetik di dalam input/textarea/select/contentEditable.
- */
-export function isGlobalUndoShortcut(event: {
+interface ShortcutEventLike {
   key: string
   ctrlKey: boolean
   metaKey: boolean
   shiftKey: boolean
   altKey: boolean
   target?: EventTarget | null
-}): boolean {
+}
+
+function isEditableTarget(target?: EventTarget | null): boolean {
+  const candidate = target as {
+    tagName?: string
+    isContentEditable?: boolean
+    closest?: (selector: string) => unknown
+  } | null | undefined
+
+  if (!candidate) return false
+
+  const tag = candidate.tagName?.toUpperCase()
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || candidate.isContentEditable) {
+    return true
+  }
+
+  return typeof candidate.closest === 'function' && Boolean(candidate.closest('[contenteditable="true"]'))
+}
+
+/**
+ * Mengecek apakah event keyboard merupakan shortcut Undo global (Ctrl+Z / Cmd+Z)
+ * tanpa Shift/Alt, dan tidak sedang mengetik di dalam input/textarea/select/contentEditable.
+ */
+export function isGlobalUndoShortcut(event: ShortcutEventLike): boolean {
   if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) {
     return false
   }
@@ -87,21 +106,25 @@ export function isGlobalUndoShortcut(event: {
     return false
   }
 
-  const target = event.target as {
-    tagName?: string
-    isContentEditable?: boolean
-    closest?: (selector: string) => unknown
-  } | null | undefined
+  return !isEditableTarget(event.target)
+}
 
-  if (target) {
-    const tag = target.tagName?.toUpperCase()
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) {
-      return false
-    }
-    if (typeof target.closest === 'function' && target.closest('[contenteditable="true"]')) {
-      return false
-    }
+/**
+ * Mengecek apakah event keyboard merupakan shortcut Redo global
+ * (`Ctrl+Y`, `Cmd+Y`, `Ctrl+Shift+Z`, atau `Cmd+Shift+Z`) di luar elemen teks.
+ */
+export function isGlobalRedoShortcut(event: ShortcutEventLike): boolean {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey) {
+    return false
   }
 
-  return true
+  const key = event.key.toLowerCase()
+  const isCtrlY = key === 'y' && !event.shiftKey
+  const isShiftZ = key === 'z' && event.shiftKey
+
+  if (!isCtrlY && !isShiftZ) {
+    return false
+  }
+
+  return !isEditableTarget(event.target)
 }

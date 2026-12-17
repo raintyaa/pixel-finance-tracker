@@ -35,6 +35,7 @@ import {
 } from './utils/date'
 import {
   createUndoSnapshot,
+  isGlobalRedoShortcut,
   isGlobalUndoShortcut,
   popUndoSnapshot,
   pushUndoSnapshot,
@@ -84,14 +85,16 @@ export default function App() {
     return () => window.clearTimeout(timer)
   }, [toast])
 
-  // Transaksi yang baru disentuh (untuk animasi gerak) & tumpukan riwayat Undo (Ctrl+Z / Cmd+Z)
+  // Transaksi yang baru disentuh (untuk animasi gerak) & tumpukan riwayat Undo / Redo (Ctrl+Z / Ctrl+Y)
   const [highlight, setHighlight] = useState<{ id: string; tick: number } | null>(null)
   const undoStackRef = useRef<UndoSnapshot[]>([])
+  const redoStackRef = useRef<UndoSnapshot[]>([])
 
   const pushUndoState = useCallback(
     (label: string) => {
       const snapshot = createUndoSnapshot(label, { transactions, budget, theme })
       undoStackRef.current = pushUndoSnapshot(undoStackRef.current, snapshot)
+      redoStackRef.current = []
     },
     [transactions, budget, theme]
   )
@@ -100,7 +103,10 @@ export default function App() {
     const { snapshot, remaining } = popUndoSnapshot(undoStackRef.current)
     if (!snapshot) return
 
+    const redoSnapshot = createUndoSnapshot(snapshot.label, { transactions, budget, theme })
+    redoStackRef.current = pushUndoSnapshot(redoStackRef.current, redoSnapshot)
     undoStackRef.current = remaining
+
     setTransactions(snapshot.transactions)
     setBudget(snapshot.budget)
     saveBudget(snapshot.budget)
@@ -112,21 +118,49 @@ export default function App() {
       variant: 'success',
       message: `Dibatalkan: ${snapshot.label}`,
     })
-  }, [])
+  }, [transactions, budget, theme])
 
-  // Listener shortcut global Ctrl+Z / Cmd+Z (tidak mengganggu undo teks di input/textarea)
+  const handleRedo = useCallback(() => {
+    const { snapshot, remaining } = popUndoSnapshot(redoStackRef.current)
+    if (!snapshot) return
+
+    const undoSnapshot = createUndoSnapshot(snapshot.label, { transactions, budget, theme })
+    undoStackRef.current = pushUndoSnapshot(undoStackRef.current, undoSnapshot)
+    redoStackRef.current = remaining
+
+    setTransactions(snapshot.transactions)
+    setBudget(snapshot.budget)
+    saveBudget(snapshot.budget)
+    setTheme(snapshot.theme)
+    saveTheme(snapshot.theme)
+    setHighlight(null)
+    setToast({
+      id: Date.now(),
+      variant: 'success',
+      message: `Dikembalikan: ${snapshot.label}`,
+    })
+  }, [transactions, budget, theme])
+
+  // Listener shortcut global Ctrl+Z (Undo) & Ctrl+Y / Ctrl+Shift+Z (Redo) di luar input teks
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (!isGlobalUndoShortcut(event)) return
-      if (undoStackRef.current.length === 0) return
+      if (isGlobalUndoShortcut(event)) {
+        if (undoStackRef.current.length === 0) return
+        event.preventDefault()
+        handleUndo()
+        return
+      }
 
-      event.preventDefault()
-      handleUndo()
+      if (isGlobalRedoShortcut(event)) {
+        if (redoStackRef.current.length === 0) return
+        event.preventDefault()
+        handleRedo()
+      }
     }
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [handleUndo])
+  }, [handleUndo, handleRedo])
 
   const handleChangeTheme = (nextTheme: ThemeId) => {
     if (nextTheme === theme) return
