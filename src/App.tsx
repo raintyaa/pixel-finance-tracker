@@ -20,7 +20,7 @@ import WeeklyTable from './components/WeeklyTable'
 import type { BudgetConfig, Transaction } from './types/finance'
 import {
   calculateRealBalance,
-  getMonthlyAllowanceIncome,
+  getMonthlyAllowancePeriodSummary,
   isOperationalExpense,
   summarizePeriod,
 } from './utils/ledger'
@@ -388,11 +388,11 @@ export default function App() {
     [transactions, monthPrefix]
   )
 
-  // Total pemasukan kategori 'Uang Saku' pada bulan aktif untuk penyesuaian batas budget parsial
-  const monthlyAllowanceIncome = useMemo(
+  // Ringkasan Uang Saku bulan aktif (total cair & pengeluaran sejak tanggal masuk pertama)
+  const monthlyAllowanceSummary = useMemo(
     () =>
       viewScope === 'month'
-        ? getMonthlyAllowanceIncome(transactions, monthPrefix)
+        ? getMonthlyAllowancePeriodSummary(transactions, monthPrefix)
         : undefined,
     [transactions, monthPrefix, viewScope]
   )
@@ -508,7 +508,9 @@ export default function App() {
                     budgetExpense={budgetExpense}
                     realBalance={realBalance}
                     budgetLimit={budget.monthlyLimit}
-                    allowanceIncome={monthlyAllowanceIncome}
+                    allowanceIncome={monthlyAllowanceSummary?.received}
+                    allowanceExpense={monthlyAllowanceSummary?.spentSinceReceived}
+                    allowanceStartDate={monthlyAllowanceSummary?.firstReceivedDate ?? undefined}
                     onAdjustBalance={() => setIsAdjustModalOpen(true)}
                     onOpenBudget={() => setIsBudgetModalOpen(true)}
                     onResetExpense={() => setIsResetExpenseModalOpen(true)}

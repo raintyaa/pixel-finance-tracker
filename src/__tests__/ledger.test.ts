@@ -5,6 +5,7 @@ import {
   applyTransactionEdit,
   calculateRealBalance,
   createReconciliationEntries,
+  getMonthlyAllowancePeriodSummary,
   inferKindFromCategory,
   normalizeRupiahAmount,
   summarizeDay,
@@ -352,5 +353,106 @@ describe('core financial ledger engine v5', () => {
     expect(inferKindFromCategory('expense', 'Penyesuaian Saldo')).toBe('adjustment')
     expect(inferKindFromCategory('income', 'Uang Saku')).toBe('income')
     expect(inferKindFromCategory('expense', 'Makanan & Minuman')).toBe('expense')
+  })
+
+  describe('getMonthlyAllowancePeriodSummary (hitung mulai tanggal Uang Saku pertama masuk)', () => {
+    it('excludes expenses before first Uang Saku date while counting expenses on or after it', () => {
+      const decTxs: Transaction[] = [
+        {
+          id: 'tx-dec-exp-before-1',
+          kind: 'expense',
+          type: 'expense',
+          amount: 450000,
+          description: 'Belanja awal bulan (sebelum uang saku)',
+          category: 'Belanja',
+          date: '2026-12-03',
+          dayOfWeek: 4,
+        },
+        {
+          id: 'tx-dec-exp-before-2',
+          kind: 'expense',
+          type: 'expense',
+          amount: 100000,
+          description: 'Makan sebelum uang saku',
+          category: 'Makanan & Minuman',
+          date: '2026-12-09',
+          dayOfWeek: 3,
+        },
+        {
+          id: 'tx-dec-saku-1',
+          kind: 'income',
+          type: 'income',
+          amount: 600000,
+          description: 'Uang Saku Tahap 1',
+          category: 'Uang Saku',
+          date: '2026-12-10',
+          dayOfWeek: 4,
+        },
+        {
+          id: 'tx-dec-exp-same-day',
+          kind: 'expense',
+          type: 'expense',
+          amount: 150000,
+          description: 'Makan hari masuk uang saku',
+          category: 'Makanan & Minuman',
+          date: '2026-12-10',
+          dayOfWeek: 4,
+        },
+        {
+          id: 'tx-dec-saku-2',
+          kind: 'income',
+          type: 'income',
+          amount: 400000,
+          description: 'Uang Saku Tahap 2',
+          category: 'Uang Saku',
+          date: '2026-12-14',
+          dayOfWeek: 1,
+        },
+        {
+          id: 'tx-dec-exp-after',
+          kind: 'expense',
+          type: 'expense',
+          amount: 200000,
+          description: 'Belanja sesudah uang saku',
+          category: 'Belanja',
+          date: '2026-12-16',
+          dayOfWeek: 3,
+        },
+        {
+          id: 'tx-dec-adj-after',
+          kind: 'adjustment',
+          type: 'expense',
+          amount: 50000,
+          description: 'Transfer ke e-wallet',
+          category: 'Penyesuaian Saldo',
+          date: '2026-12-16',
+          dayOfWeek: 3,
+        },
+        {
+          id: 'tx-jan-exp',
+          kind: 'expense',
+          type: 'expense',
+          amount: 99000,
+          description: 'Pengeluaran bulan depan',
+          category: 'Makanan & Minuman',
+          date: '2027-01-02',
+          dayOfWeek: 6,
+        },
+      ]
+
+      const summary = getMonthlyAllowancePeriodSummary(decTxs, '2026-12')
+      expect(summary.received).toBe(1000000)
+      expect(summary.firstReceivedDate).toBe('2026-12-10')
+      expect(summary.spentSinceReceived).toBe(150000 + 200000) // 350.000
+    })
+
+    it('returns zeroed summary when no Uang Saku exists in the target month', () => {
+      const summary = getMonthlyAllowancePeriodSummary(sampleLedger, '2026-11')
+      expect(summary).toEqual({
+        received: 0,
+        firstReceivedDate: null,
+        spentSinceReceived: 0,
+      })
+    })
   })
 })

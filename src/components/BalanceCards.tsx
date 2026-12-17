@@ -6,6 +6,7 @@ import {
   getBudgetHealth,
 } from '../utils/analytics'
 import { formatRupiah } from '../utils/currency'
+import { MONTH_NAMES } from '../utils/date'
 import { useChangeKey, useCountUp, useIncreaseKey } from '../utils/motion'
 import {
   PixelCoinIcon,
@@ -24,9 +25,17 @@ interface BalanceCardsProps {
   realBalance: number
   budgetLimit?: number
   allowanceIncome?: number
+  allowanceExpense?: number
+  allowanceStartDate?: string
   onAdjustBalance?: () => void
   onOpenBudget?: () => void
   onResetExpense?: () => void
+}
+
+function formatShortDayMonth(isoDate: string): string {
+  const [year, month, day] = isoDate.split('-').map(Number)
+  if (!year || !month || !day || month < 1 || month > 12) return isoDate
+  return `${day} ${MONTH_NAMES[month - 1].slice(0, 3)}`
 }
 
 const COIN_SPARKS: ReadonlyArray<{ dx: string; dy: string; gold: boolean }> = [
@@ -70,6 +79,8 @@ export default function BalanceCards({
   realBalance,
   budgetLimit = 1500000,
   allowanceIncome,
+  allowanceExpense,
+  allowanceStartDate,
   onAdjustBalance,
   onOpenBudget,
   onResetExpense,
@@ -83,8 +94,11 @@ export default function BalanceCards({
   const balanceKey = useChangeKey(realBalance)
 
   const effectiveExpense = budgetExpense !== undefined ? budgetExpense : totalExpense
+  const effectiveAllowanceExpense =
+    allowanceExpense !== undefined ? allowanceExpense : effectiveExpense
   const incomeBoostKey = useIncreaseKey(realBalance)
   const expenseHitKey = useIncreaseKey(effectiveExpense)
+  const allowanceHitKey = useIncreaseKey(effectiveAllowanceExpense)
 
   const health = getBudgetHealth(effectiveExpense, budgetLimit)
   const isOverBudget = health.status === 'over'
@@ -92,9 +106,14 @@ export default function BalanceCards({
   const { barColor, statusColor } = getHealthColors(health.status)
 
   const allowanceUsage =
-    allowanceIncome !== undefined ? getAllowanceUsage(effectiveExpense, allowanceIncome) : null
+    allowanceIncome !== undefined
+      ? getAllowanceUsage(effectiveAllowanceExpense, allowanceIncome)
+      : null
   const allowanceColors = allowanceUsage?.health
     ? getHealthColors(allowanceUsage.health.status)
+    : null
+  const allowanceStartLabel = allowanceStartDate
+    ? formatShortDayMonth(allowanceStartDate)
     : null
 
   return (
@@ -331,18 +350,23 @@ export default function BalanceCards({
             {allowanceUsage.hasAllowance && allowanceUsage.health && allowanceColors ? (
               <>
                 <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <PixelCoinIcon
                       className={`h-4 w-4 shrink-0 ${allowanceColors.statusColor}`}
                     />
                     <h4 className="font-retro text-label font-bold tracking-normal text-[var(--theme-text-muted)]">
                       PENGGUNAAN UANG SAKU
                     </h4>
+                    {allowanceStartLabel && (
+                      <span className="font-sans text-label leading-normal tracking-normal text-[var(--theme-text-muted)]">
+                        · sejak {allowanceStartLabel}
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex flex-col items-start gap-0.5 sm:items-end">
                     <span className="font-mono text-meta font-bold tracking-normal tabular-nums text-[var(--theme-text)]">
-                      {formatRupiah(effectiveExpense)} / {formatRupiah(allowanceUsage.received)}
+                      {formatRupiah(effectiveAllowanceExpense)} / {formatRupiah(allowanceUsage.received)}
                     </span>
                     <span className="font-mono text-label tracking-normal tabular-nums text-[var(--theme-text-muted)]">
                       {allowanceUsage.health.status === 'over' ? (
@@ -361,7 +385,7 @@ export default function BalanceCards({
                 </div>
 
                 <div
-                  key={expenseHitKey > 0 ? `saku-hit-${expenseHitKey}` : 'saku-rest'}
+                  key={allowanceHitKey > 0 ? `saku-hit-${allowanceHitKey}` : 'saku-rest'}
                   role="progressbar"
                   aria-label="Sisa penggunaan pemasukan uang saku bulan ini"
                   aria-valuenow={allowanceUsage.health.remainingHpPercentage}
@@ -371,7 +395,7 @@ export default function BalanceCards({
                     allowanceUsage.health.status === 'over'
                       ? 'bg-[var(--theme-expense-surface)]'
                       : 'bg-[var(--theme-card-subtle)]'
-                  } ${expenseHitKey > 0 ? 'motion-hp-hit' : ''}`}
+                  } ${allowanceHitKey > 0 ? 'motion-hp-hit' : ''}`}
                 >
                   <div
                     className={`pixel-bar-fill motion-health-fill h-full w-full ${allowanceColors.barColor}`}

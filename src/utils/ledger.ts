@@ -184,6 +184,62 @@ export function getMonthlyAllowanceIncome(
     .reduce((sum, tx) => sum + normalizeRupiahAmount(tx.amount), 0)
 }
 
+export interface MonthlyAllowanceSummary {
+  received: number
+  firstReceivedDate: string | null
+  spentSinceReceived: number
+}
+
+/**
+ * Merangkum pemasukan `Uang Saku` bulan aktif beserta total pengeluaran operasional
+ * yang terjadi sejak tanggal `Uang Saku` pertama masuk hingga akhir bulan aktif.
+ */
+export function getMonthlyAllowancePeriodSummary(
+  transactions: Transaction[],
+  monthPrefix: string
+): MonthlyAllowanceSummary {
+  const allowanceEntries = transactions.filter(
+    (tx) =>
+      isOperationalIncome(tx) &&
+      tx.category === ALLOWANCE_CATEGORY &&
+      tx.date.startsWith(monthPrefix) &&
+      normalizeRupiahAmount(tx.amount) > 0
+  )
+
+  if (allowanceEntries.length === 0) {
+    return {
+      received: 0,
+      firstReceivedDate: null,
+      spentSinceReceived: 0,
+    }
+  }
+
+  let received = 0
+  let firstReceivedDate = allowanceEntries[0].date
+
+  for (const tx of allowanceEntries) {
+    received += normalizeRupiahAmount(tx.amount)
+    if (tx.date < firstReceivedDate) {
+      firstReceivedDate = tx.date
+    }
+  }
+
+  const spentSinceReceived = transactions
+    .filter(
+      (tx) =>
+        isOperationalExpense(tx) &&
+        tx.date.startsWith(monthPrefix) &&
+        tx.date >= firstReceivedDate
+    )
+    .reduce((sum, tx) => sum + normalizeRupiahAmount(tx.amount), 0)
+
+  return {
+    received,
+    firstReceivedDate,
+    spentSinceReceived,
+  }
+}
+
 /**
  * Merangkum arus operasional harian pada satu kolom WeeklyTable.
  */
