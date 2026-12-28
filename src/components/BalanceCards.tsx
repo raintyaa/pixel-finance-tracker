@@ -146,7 +146,7 @@ export default function BalanceCards({
               {formatRupiah(shownIncome)}
             </p>
 
-            {/* Sprite tumpukan uang kustom 6-frame (64x64px @2x): diam di frame 1, menyala 1x saat hover kartu */}
+            {/* Sprite tumpukan uang kustom 13-frame (64x64px @2x): diam di frame 1, kosong -> 3x drop -> glow & sparkle 1x saat hover */}
             <span className="pointer-events-none shrink-0 select-none" aria-hidden="true">
               <span
                 className="pixel-cash-sprite"

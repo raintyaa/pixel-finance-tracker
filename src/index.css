@@ -531,6 +531,16 @@ svg {
   }
 }
 
+/* Sprite tumpukan uang 13-frame (frame 1 diam, saat hover putar frame 2..13 = 12 langkah) */
+@keyframes cash-stack-sequence {
+  from {
+    background-position: -64px 0;
+  }
+  to {
+    background-position: -832px 0;
+  }
+}
+
 /* Angka skor tersentak naik saat nilainya berubah */
 @keyframes score-pop {
   0% {
@@ -806,20 +816,20 @@ svg {
   animation: coin-sprite-spin 480ms steps(6, end) infinite;
 }
 
-/* Sprite tumpukan uang kustom di kartu Uang Masuk: diam di frame 1, menyala 1x saat hover kartu */
+/* Sprite tumpukan uang kustom di kartu Uang Masuk: diam di frame 1, kosong -> 3x drop -> glow & sparkle 1x saat hover */
 .pixel-cash-sprite {
   display: block;
   width: 64px;
   height: 64px;
   background-repeat: no-repeat;
   background-position: 0 0;
-  background-size: 384px 64px;
+  background-size: 832px 64px;
   image-rendering: pixelated;
   filter: drop-shadow(2px 3px 0px rgba(24, 20, 37, 0.28));
 }
 
 .pixel-income-card:hover .pixel-cash-sprite {
-  animation: coin-sprite-spin 480ms steps(6, end) 1;
+  animation: cash-stack-sequence 960ms steps(12, end) 1;
 }
 
 /* Bar daya berkurang dalam 10 langkah piksel, bukan gradasi halus */
