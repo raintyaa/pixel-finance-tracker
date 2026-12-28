@@ -829,7 +829,7 @@ svg {
 }
 
 .pixel-income-card:hover .pixel-cash-sprite {
-  animation: cash-stack-sequence 960ms steps(12, end) 1;
+  animation: cash-stack-sequence 1200ms steps(12, end) 1;
 }
 
 /* Bar daya berkurang dalam 10 langkah piksel, bukan gradasi halus */
