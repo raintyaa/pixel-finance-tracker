@@ -806,6 +806,22 @@ svg {
   animation: coin-sprite-spin 480ms steps(6, end) infinite;
 }
 
+/* Sprite tumpukan uang kustom di kartu Uang Masuk: diam di frame 1, menyala 1x saat hover kartu */
+.pixel-cash-sprite {
+  display: block;
+  width: 64px;
+  height: 64px;
+  background-repeat: no-repeat;
+  background-position: 0 0;
+  background-size: 384px 64px;
+  image-rendering: pixelated;
+  filter: drop-shadow(2px 3px 0px rgba(24, 20, 37, 0.28));
+}
+
+.pixel-income-card:hover .pixel-cash-sprite {
+  animation: coin-sprite-spin 480ms steps(6, end) 1;
+}
+
 /* Bar daya berkurang dalam 10 langkah piksel, bukan gradasi halus */
 .motion-health-fill {
   transform-origin: left center;
@@ -821,7 +837,8 @@ svg {
   .motion-spark,
   .motion-hp-hit,
   .motion-bar-grow,
-  .pixel-hero-cartridge:hover .pixel-coin-sprite {
+  .pixel-hero-cartridge:hover .pixel-coin-sprite,
+  .pixel-income-card:hover .pixel-cash-sprite {
     animation: none !important;
   }
 

@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react'
+import cashSpriteSheet from '../assets/Icon/CashStack.png'
 import coinSpriteSheet from '../assets/Icon/Coin.png'
 import {
   type BudgetStatusLevel,
@@ -121,7 +122,7 @@ export default function BalanceCards({
       {/* 3 Kartu Ringkasan: hero kartrid 2-step diapit tile 1-step pemasukan & pengeluaran */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)_minmax(0,1fr)] lg:items-stretch">
         {/* Card 1: Total Uang Masuk */}
-        <article className="pixel-notch order-2 flex flex-col justify-between gap-5 bg-[var(--theme-income-surface)] p-4 sm:p-5 lg:order-1">
+        <article className="pixel-notch pixel-income-card order-2 flex flex-col justify-between gap-4 bg-[var(--theme-income-surface)] p-4 sm:p-5 lg:order-1">
           <div>
             <h3 className="flex items-center gap-2 font-retro text-label font-bold tracking-normal text-[var(--theme-text)]">
               <span
@@ -135,14 +136,24 @@ export default function BalanceCards({
             </p>
           </div>
 
-          <p
-            key={`income-${incomeKey}`}
-            className={`break-words font-mono text-data font-bold tabular-nums text-[var(--theme-income)] sm:text-display ${
-              incomeKey > 0 ? 'motion-pop' : ''
-            }`}
-          >
-            {formatRupiah(shownIncome)}
-          </p>
+          <div className="flex items-end justify-between gap-3">
+            <p
+              key={`income-${incomeKey}`}
+              className={`min-w-0 flex-1 break-words font-mono text-data font-bold tabular-nums text-[var(--theme-income)] sm:text-display ${
+                incomeKey > 0 ? 'motion-pop' : ''
+              }`}
+            >
+              {formatRupiah(shownIncome)}
+            </p>
+
+            {/* Sprite tumpukan uang kustom 6-frame (64x64px @2x): diam di frame 1, menyala 1x saat hover kartu */}
+            <span className="pointer-events-none shrink-0 select-none" aria-hidden="true">
+              <span
+                className="pixel-cash-sprite"
+                style={{ backgroundImage: `url(${cashSpriteSheet})` }}
+              />
+            </span>
+          </div>
         </article>
 
         {/* Card 2: Sisa Saldo Kas — HERO CARTRIDGE dengan 2-step pixel curve & koin berputar saat hover */}
